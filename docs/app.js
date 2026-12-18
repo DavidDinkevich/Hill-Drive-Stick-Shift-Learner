@@ -111,7 +111,7 @@ function renderGame(){
  const s=session, teacher=s.mode==='teacher', ended=s.state==='ended', good=s.state==='success', mistake=s.state==='mistake', driving=!!s.drive;
  const canToggleLabels=!teacher&&s.difficulty==='any'&&!ended;
  const toggle=el('labelsToggle');
- toggle.hidden=!canToggleLabels;toggle.setAttribute('aria-pressed',String(!!s.labelsVisible));
+ el('patternFooter').hidden=!canToggleLabels;toggle.hidden=!canToggleLabels;toggle.setAttribute('aria-pressed',String(!!s.labelsVisible));
  toggle.setAttribute('aria-label',s.labelsVisible?'Hide gear labels':'Show gear labels');
  toggle.title=s.labelsVisible?'Hide gear labels':'Show gear labels';
  el('game').classList.toggle('driving',driving);el('driveScene').hidden=!driving;
@@ -119,7 +119,7 @@ function renderGame(){
  el('streak').textContent=s.streak;el('best').textContent=getRecord(s.mode,s.difficulty).best;
  el('promptLabel').textContent=ended?(driving?'Engine stopped':'Streak ended'):s.paused?'Paused':mistake?'Incorrect shift':s.target?(teacher?'Call out':'Shift to'):'Hold gear';
  el('target').textContent=ended&&driving?(s.drive.failure==='stall'?'Stalled':'Over-rev'):s.target?names[s.target]:names[s.source];
- el('feedback').textContent=s.feedback||(driving?(s.reason||'Keep driving. Watch the RPM and the road.'):(teacher?'Is the answer correct?':'Drag the shifter toward the requested gear.'));
+ el('feedback').textContent=s.feedback||(driving?(s.reason||'Keep driving. Watch the RPM and the road.'):(teacher?'Starting from '+names[s.source]:'Drag the shifter toward the requested gear.'));
  el('feedback').className='feedback'+(s.feedbackType?' '+s.feedbackType:'');
  for(const gear of gears){
    const {group,label}=nodes[gear];
@@ -135,9 +135,7 @@ function renderGame(){
  const displayGear=driving?s.drive.gear:ended&&gears.includes(s.actual)?s.actual:good?s.target:s.source;
  if(!drag)placeKnob(positions[displayGear]||positions.N);
  el('pattern').style.cursor=!teacher&&!ended&&!good&&!mistake&&!s.paused?'grab':'default';
- el('patternHint').textContent=teacher?('Starting from '+names[s.source]):ended?(driving?'Restart to try again.':'The outline shows the correct position.'):good?'Correct!':driving?'Follow the H-pattern.':'Follow the general H-pattern.';
  el('teacherControls').hidden=!teacher||ended;
- el('studentControls').hidden=teacher||ended;
  el('endedControls').hidden=!ended;
  el('correct').disabled=s.state!=='playing'||!s.target||s.paused;el('wrong').disabled=s.state!=='playing'||!s.target||s.paused;
  if(driving)renderDriveHUD();
@@ -275,7 +273,7 @@ pattern.addEventListener('pointerup',event=>{
  if(!drag)return;
  const selected=E.finishGear(drag.knob,session.source);
  stopDrag();pattern.style.cursor='grab';
- if(selected){answer(selected)}else{placeKnob(positions[session.source]);feedback('Move toward another gear to complete the shift.');el('patternHint').textContent='Follow the general H-pattern.'}
+ if(selected){answer(selected)}else{placeKnob(positions[session.source]);feedback('Move toward another gear to complete the shift.')}
 });
 pattern.addEventListener('pointercancel',event=>{if(drag?.pointerId===event.pointerId){stopDrag();if(session)renderGame()}});
 pattern.addEventListener('lostpointercapture',event=>{if(drag?.pointerId===event.pointerId){drag=null;if(session)renderGame()}});

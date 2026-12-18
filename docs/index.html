@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <main id="app">
@@ -26,7 +26,7 @@
 </div>
 </section>
 <section id="game" class="screen" hidden>
-<header class="top"><button class="quiet" id="menu">Modes</button><div class="game-mode" id="gameMode">Student · Learn Gears</div><button class="quiet" id="gameStats">Stats</button></header>
+<header class="top"><button class="quiet home-button" id="menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3Z"/></svg><span>Home</span></button><div class="game-mode" id="gameMode">Student · Learn Gears</div><button class="quiet" id="gameStats">Stats</button></header>
 <div class="scoreboard"><div><span>Current streak</span><strong id="streak">0</strong></div><div class="score-divider"></div><div><span>Best streak</span><strong id="best">0</strong></div><button class="quiet" id="restart">Restart</button></div>
 <section class="drive-scene" id="driveScene" hidden aria-label="Hill driving simulator">
 <div class="scene-picture"><canvas id="roadCanvas" aria-label="A car moving across green hills"></canvas><div class="scene-tools"><button id="soundButton" type="button" aria-pressed="false">Sound off</button><button id="pauseButton" type="button" aria-pressed="false">Pause</button></div><div id="shiftReaction" class="shift-reaction" role="status" aria-live="polite" hidden></div><div class="scene-overlay" id="sceneOverlay" hidden>Paused</div></div>
@@ -49,10 +49,9 @@
 <circle class="knob-shadow" r="25"/><circle class="knob-ring" r="20"/><circle class="knob-core" r="12"/>
 </g>
 </svg>
-<div class="pattern-footer"><div id="patternHint">Drag the shifter along the lines.</div><button class="labels-toggle" id="labelsToggle" type="button" aria-pressed="false" aria-label="Show gear labels" hidden><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3 21 21"/></svg><span>Labels</span></button></div>
+<div class="pattern-footer" id="patternFooter" hidden><button class="labels-toggle" id="labelsToggle" type="button" aria-pressed="false" aria-label="Show gear labels" hidden><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3 21 21"/></svg><span>Labels</span></button></div>
 </div>
 <div id="teacherControls" class="controls" hidden><button id="wrong" class="danger">Wrong</button><button id="correct" class="primary">Correct · Next</button></div>
-<div id="studentControls" class="student-controls" hidden><p>A correct gear locks in automatically.</p></div>
 <div id="endedControls" class="controls" hidden><button id="results" class="secondary">Statistics</button><button id="retry" class="primary">Try again</button></div>
 
 </section>
@@ -75,9 +74,9 @@
 </dialog>
 <audio id="stallAudio" preload="auto" playsinline webkit-playsinline></audio>
 <audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
-<script src="engine.js?v=15"></script>
-<script src="drive.js?v=15"></script>
-<script src="stall-audio.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="engine.js?v=16"></script>
+<script src="drive.js?v=16"></script>
+<script src="stall-audio.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
