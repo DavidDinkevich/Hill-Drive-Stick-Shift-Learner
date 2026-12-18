@@ -131,3 +131,48 @@ test('Learn Gears migration combines the former practices exactly once and prese
   assert.deepEqual(engine.migrateMemoryPractice(JSON.parse(JSON.stringify(output))),output,'reload must not double-count');
   assert.equal(input['student:any'].correct,2,'migration does not mutate original records');
 });
+
+test('distance snapshots track personal best and elapsed time without disturbing shift history',()=>{
+  const record=engine.emptyRecord();
+  const t=Date.UTC(2026,11,18,12);
+  // An old Hill Drive streak is not a distance record.
+  engine.recordPracticeAnswer(record,'visit-a','N','1','1',true,7,t);
+  assert.equal(record.bestDistance,0);
+  engine.recordDriveRun(record,'visit-a','run-a',253.9,15.9,'active',t+15000);
+  engine.recordPracticeAnswer(record,'visit-a','1','2','2',true,8,t+16000);
+  engine.recordDriveRun(record,'visit-a','run-a',812.4,42.3,'gameOver',t+42000);
+  assert.equal(record.history[0].events.filter(e=>e[1]==='driveRun').length,1);
+  const snapshot=record.history[0].events.find(e=>e[1]==='driveRun');
+  assert.deepEqual(snapshot,[t+42000,'driveRun','run-a','gameOver',812,42]);
+  assert.equal(record.bestDistance,812);
+  assert.equal(record.bestTime,42);
+  assert.equal(record.best,8);
+  assert.equal(record.correct,2);
+  // A shorter later run must not overwrite the best distance.
+  engine.recordDriveRun(record,'visit-b','run-b',101,60,'left',t+86400000);
+  assert.equal(record.bestDistance,812);
+  assert.equal(record.bestTime,60);
+  const first=engine.recordFromEvents(record.history[0].events);
+  const second=engine.recordFromEvents(record.history[1].events);
+  assert.equal(first.bestDistance,812);
+  assert.equal(first.bestTime,42);
+  assert.equal(second.bestDistance,101);
+  assert.equal(second.bestTime,60);
+  assert.equal(engine.aggregate([first,second]).bestDistance,812);
+  assert.equal(engine.aggregate([first,second]).bestTime,60);
+  assert.equal(engine.aggregate([first,second]).correct,2);
+  assert.deepEqual(JSON.parse(JSON.stringify(record)),record);
+});
+
+test('a running distance snapshot is updated in the original visit across other events',()=>{
+  const record=engine.emptyRecord();
+  engine.recordDriveRun(record,'A','drive-a',100,10,'active',1000);
+  engine.recordPracticeAnswer(record,'B','1','2','2',true,1,2000);
+  engine.recordDriveRun(record,'A','drive-a',987,70,'left',3000);
+  assert.equal(record.history.length,2);
+  assert.equal(record.history[0].events.length,1);
+  assert.equal(record.history[0].events[0][4],987);
+  assert.equal(record.history[0].lastAt,3000);
+  assert.equal(record.history[1].events[0][1],'answer');
+  assert.equal(record.bestDistance,987);
+});

@@ -112,3 +112,5 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 @media(max-width:355px){.drive-hud{gap:2px;padding-inline:3px}.driving .drive-center .prompt h1{font-size:28px}}
 
 .feedback.caution{color:#eab86b}
+
+.driving .scoreboard strong{font-size:clamp(18px,5.3vw,25px);white-space:nowrap}.stats-summary .distance-score,.drive-stats-grid #driveBestDistance{font-size:clamp(17px,5vw,25px);white-space:nowrap}

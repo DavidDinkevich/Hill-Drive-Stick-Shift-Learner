@@ -18,6 +18,8 @@ try {
 } catch {storageOK=false}
 function getRecord(mode,diff){const key=makeKey(mode,diff);return data[key]|| (data[key]=E.emptyRecord())}
 function save(){try{localStorage.setItem(STORE,JSON.stringify(data));storageOK=true}catch{storageOK=false}}
+function formatDistance(meters){return (Math.max(0,Number(meters)||0)/1000).toFixed(2)+' km'}
+function formatDuration(seconds){const n=Math.max(0,Math.floor(Number(seconds)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
 function titleCase(s){return s[0].toUpperCase()+s.slice(1)}
 const difficultyNames={any:'Learn Gears',drive:'Hill Drive',realistic:'Classic (old)'};
 // A visit spans retries and mode switches, but it is never serialized.
@@ -34,6 +36,20 @@ function nextPracticeGear(mode,diff,source,previous){
  return diff==='any'?E.nextAdaptiveGear(source,modelFor(mode)):E.nextGear(source,diff,previous);
 }
 function logEvent(record,event){E.appendHistory(record,practiceVisit,event)}
+function checkpointDrive(s,status='active',force=false){
+ if(!s?.drive||!s.runId||s.runStartedAtSim===null||s.state==='ended'&&status!=='gameOver')return;
+ if(!force&&s.drive.time-s.lastRunCheckpoint<5)return;
+ const record=getRecord(s.mode,s.difficulty),elapsed=s.drive.time-s.runStartedAtSim;
+ E.recordDriveRun(record,s.runVisit,s.runId,s.drive.x,elapsed,status);
+ s.lastRunCheckpoint=s.drive.time;save();
+}
+function renderDistanceScore(s){
+ const best=Math.max(getRecord(s.mode,s.difficulty).bestDistance||0,s.drive.x);
+ el('streak').textContent=formatDistance(s.drive.x);
+ el('best').textContent=formatDistance(best);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpointDrive(session,'active',true)});
+window.addEventListener('pagehide',()=>checkpointDrive(session,'active',true));
 
 function setScreen(name){
  screen=name;for(const id of ['home','game','stats'])el(id).hidden=id!==name;
@@ -47,7 +63,7 @@ function updateHome(){
  el('difficultyHint').textContent=driving?'Drive over hills with automatic throttle and guided shifts.':'Practice all gear positions, with extra attention to the gears you miss.';
  el('memoryModes').hidden=driving;el('driveMode').hidden=!driving;
  for(const mode of modes)el('home'+titleCase(mode)+'Best').textContent='Best: '+getRecord(mode,'any').best;
- el('homeDriveBest').textContent='Best: '+getRecord('student','drive').best;
+ el('homeDriveBest').textContent='Best: '+formatDistance(getRecord('student','drive').bestDistance);
 }
 document.querySelectorAll('[data-difficulty]').forEach(b=>b.addEventListener('click',()=>{difficulty=b.dataset.difficulty;updateHome()}));
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>startGame(b.dataset.mode,'any')));
@@ -101,6 +117,7 @@ function setDrivePrompt(s,r){
  s.reason=r?.reason||'';
 }
 function startGame(mode,diff,show=true){
+ checkpointDrive(session,'restart',true);
  if(diff==='drive')mode='student';
  // Keep the optional label aid during retries, but reset when entering a
  // fresh practice from the menu or opening the app.
@@ -108,7 +125,7 @@ function startGame(mode,diff,show=true){
  cancelTimer();stopDrag();clearShiftReaction();silenceAudio();beginActivity();
  if(el('mistakeDialog').open)el('mistakeDialog').close();
  session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':nextPracticeGear(mode,diff,'N',null),streak:0,state:'playing',actual:null,feedback:'',paused:false,labelsVisible};
- if(diff==='drive'){session.drive=D.create();setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
+ if(diff==='drive'){session.drive=D.create();session.runId=visitId();session.runVisit=practiceVisit;session.runStartedAtSim=null;session.lastRunCheckpoint=0;setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
  if(show)setScreen('game');
  renderGame();
  if(show&&session.drive&&soundEnabled)playEngine(true);
@@ -138,7 +155,9 @@ function renderGame(){
  toggle.title=s.labelsVisible?'Hide gear labels':'Show gear labels';
  el('game').classList.toggle('driving',driving);el('driveScene').hidden=!driving;
  el('gameMode').textContent=driving?'Hill Drive':titleCase(s.mode)+' · '+difficultyNames[s.difficulty];
- el('streak').textContent=s.streak;el('best').textContent=getRecord(s.mode,s.difficulty).best;
+ el('scoreLabel').textContent=driving?'Distance':'Current streak';el('bestLabel').textContent=driving?'Best distance':'Best streak';
+ if(driving)renderDistanceScore(s);
+ else{el('streak').textContent=s.streak;el('best').textContent=getRecord(s.mode,s.difficulty).best;}
  el('promptLabel').textContent=ended?(driving?'Run ended':'Streak ended'):s.paused&&!driving?'Paused':mistake?'Incorrect shift':s.target?(teacher?'Call out':'Shift to'):'Hold gear';
  el('target').textContent=ended&&driving?'Game over':s.target?names[s.target]:names[s.source];
  el('feedback').textContent=s.feedback||(driving?(s.reason||''):(teacher?'Starting from '+names[s.source]:'Drag the shifter toward the requested gear.'));
@@ -173,6 +192,7 @@ function advance(){
 }
 function driveAnswer(actual){
  const s=session, expected=s.target, record=getRecord(s.mode,s.difficulty),time=beginActivity(),from=s.source;
+ if(s.runStartedAtSim===null){s.runStartedAtSim=s.drive.time;s.lastRunCheckpoint=s.drive.time;}
  const reaction=D.shiftFeedback(s.drive,actual,expected,s.promptedAt);
  const wasBogging=!!s.drive.launchBog,wasStalled=s.drive.stalled;
  const {valid,damage,cause}=D.attemptShift(s.drive,actual,expected);
@@ -249,7 +269,7 @@ el('unknown').addEventListener('click',()=>{el('mistakeDialog').close();answer('
 el('cancelMistake').addEventListener('click',()=>el('mistakeDialog').close());
 el('restart').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
 el('retry').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
-el('menu').addEventListener('click',()=>{cancelTimer();stopDrag();clearShiftReaction();session=null;setScreen('home')});
+el('menu').addEventListener('click',()=>{checkpointDrive(session,'left',true);cancelTimer();stopDrag();clearShiftReaction();session=null;setScreen('home')});
 const pattern=el('pattern');
 function getPoint(event){
  const point=pattern.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
@@ -301,7 +321,7 @@ pattern.addEventListener('pointerup',event=>{
 });
 pattern.addEventListener('pointercancel',event=>{if(drag?.pointerId===event.pointerId){stopDrag();if(session)renderGame()}});
 pattern.addEventListener('lostpointercapture',event=>{if(drag?.pointerId===event.pointerId){drag=null;if(session)renderGame()}});
-function openStats(from){returnScreen=from;historyLimit=50;el('periodFilter').value='all';stopDrag();el('difficultyFilter').value=from==='game'&&session?session.difficulty:difficulty;el('modeFilter').value=from==='game'&&session?session.mode:'all';if(from==='game'&&session)renderGame();setScreen('stats')}
+function openStats(from){if(from==='game')checkpointDrive(session,'active',true);returnScreen=from;historyLimit=50;el('periodFilter').value='all';stopDrag();el('difficultyFilter').value=from==='game'&&session?session.difficulty:difficulty;el('modeFilter').value=from==='game'&&session?session.mode:'all';if(from==='game'&&session)renderGame();setScreen('stats')}
 el('homeStats').addEventListener('click',()=>openStats('home'));
 el('gameStats').addEventListener('click',()=>openStats('game'));
 el('results').addEventListener('click',()=>openStats('game'));
@@ -341,7 +361,7 @@ function populatePeriods(entries){
  if(visits.size){
    const group=document.createElement('optgroup');group.label='By session';
    for(const [id,visit] of [...visits].sort((a,b)=>b[1].start-a[1].start))
-    group.append(new Option(momentLabel(visit.start)+' · '+visit.count+' moves','visit:'+id));
+    group.append(new Option(momentLabel(visit.start)+' · '+visit.count+' events','visit:'+id));
    select.append(group);
  }
  select.value=[...select.options].some(o=>o.value===previous)?previous:'all';
@@ -360,6 +380,7 @@ function renderHistory(entries,period,legacy){
   let description,status;
   if(kind==='answer'){description=from+' → '+target;status=correct?'✓ Correct':'× '+(actual==='?'?'Missed':'Selected '+actual);}
   else if(kind==='failure'){description=actual==='shiftDamage'?'Game over · incorrect shift':actual==='orangeShift'?'Game over · orange-zone shift':actual==='orangeTime'?'Game over · sustained orange RPM':'Engine '+(actual==='stall'?'stalled':'over-rev');status='Game over'}
+  else if(kind==='driveRun'){description='Drive · '+formatDistance(actual);status=formatDuration(correct)+(target==='gameOver'?' · Game over':'');}
   else if(kind==='stall'){description='Engine stalled';status='Recovered'}
   else {description=from+' → '+actual;status=kind==='free'?'Free shift':'Blocked'}
   body.append(create('strong','',description),meta);
@@ -384,7 +405,16 @@ function renderStats(){
  el('overrevCount').textContent=drives.reduce((n,r)=>n+(r.failures?.overrev||0),0);
  el('stallCount').textContent=drives.reduce((n,r)=>n+(r.failures?.stall||0),0);
  el('freeShiftCount').textContent=drives.reduce((n,r)=>n+(r.freeShifts||0),0);
- el('statsBest').textContent=total.best;el('statsRight').textContent=total.correct;el('statsWrong').textContent=total.missed;
+ const driveTotal=E.aggregate(drives);
+ const memoryRecords=period==='all'?records.filter(r=>r.diff!=='drive').map(r=>r.record):[E.recordFromEvents(filtered.filter(r=>r.diff!=='drive').map(r=>r.event))];
+ const memoryBest=E.aggregate(memoryRecords).best;
+ el('statsBestLabel').textContent=diff==='drive'?'Best distance':'Best streak';
+ el('statsBest').textContent=diff==='drive'?formatDistance(driveTotal.bestDistance):memoryBest;
+ el('statsBest').classList.toggle('distance-score',diff==='drive');
+ el('driveBestDistanceWrap').hidden=diff==='drive';
+ el('driveBestDistance').textContent=formatDistance(driveTotal.bestDistance);
+ el('driveBestTime').textContent=formatDuration(driveTotal.bestTime);
+ el('statsRight').textContent=total.correct;el('statsWrong').textContent=total.missed;
  const bins=gears.map(gear=>{
    let missed=0,attempts=0;
    for(const source of gears){const key=source+'>'+gear;missed+=total.errors[key]||0;attempts+=total.attempts[key]||0}
@@ -435,7 +465,7 @@ el('periodFilter').addEventListener('change',()=>{historyLimit=50;renderStats()}
 el('historyMore').addEventListener('click',()=>{historyLimit+=50;renderStats()});
 el('clearStats').addEventListener('click',()=>{
  if(!confirm('Delete every saved score and mistake on this device?'))return;
- data={};models={};practiceVisit=visitId();lastActivity=Date.now();historyLimit=50;el('periodFilter').value='all';save();if(session)startGame(session.mode,session.difficulty,false);renderStats();
+ const old=session;session=null;data={};models={};practiceVisit=visitId();lastActivity=Date.now();historyLimit=50;el('periodFilter').value='all';save();if(old)startGame(old.mode,old.difficulty,false);renderStats();
 });
 // Hill Drive runtime. Rendering and simulation use a single animation loop.
 let lastFrame=0,lastPaint=0,soundEnabled=true,audioBlocked=false,audioPending=false,audioMode='smooth';
@@ -486,6 +516,7 @@ function setAudioMode(mode){audioMode=mode}
 
 function renderDriveHUD(drawScene=true){
  const s=session;if(!s?.drive)return;const d=s.drive;
+ renderDistanceScore(s);
  const speed=Math.round(d.v*3.6);
  el('speedValue').textContent=speed;el('speedMeter').setAttribute('aria-valuenow',Math.min(160,speed));el('speedMeter').setAttribute('aria-valuetext',speed+' km/h');
  el('speedNeedle').setAttribute('transform','rotate('+(-126+252*Math.min(1,Math.max(0,d.v*3.6/160)))+' 60 50)');
@@ -599,6 +630,7 @@ el('soundButton').addEventListener('click',()=>{
 el('pauseButton').addEventListener('click',()=>{
  if(!session?.drive||session.state==='ended')return;
  stopDrag();session.paused=!session.paused;
+ if(session.paused)checkpointDrive(session,'active',true);
  if(!session.paused&&soundEnabled)playEngine(true);else silenceAudio();
  renderGame();
 });
@@ -629,7 +661,7 @@ function updateAudio(active,d){
 function engineFailure(s){
  cancelTimer();stopDrag();clearShiftReaction();
  const r=getRecord(s.mode,s.difficulty);r.failures=r.failures||{overrev:0,stall:0};r.failures[s.drive.failure]=(r.failures[s.drive.failure]||0)+1;logEvent(r,[beginActivity(),'failure',s.drive.gear,'',s.drive.failure,0,s.streak]);save();
- s.state='ended';s.actual=null;s.feedback='No hearts left.';s.feedbackType='bad';renderGame();
+ s.state='ended';checkpointDrive(s,'gameOver',true);s.actual=null;s.feedback='No hearts left.';s.feedbackType='bad';renderGame();
 }
 function recoverStall(s,from){
  cancelTimer();stopDrag();
@@ -645,6 +677,7 @@ function frame(now){
  if(active){
   const stalls=s.drive.stallEvents,damage=s.drive.damageSerial,from=s.drive.gear;
   D.tick(s.drive,dt);
+  if(!s.drive.failure)checkpointDrive(s);
   if(s.drive.failure)engineFailure(s);
   else if(s.drive.stallEvents!==stalls)recoverStall(s,from);
   else if(s.state==='playing'&&!drag){
