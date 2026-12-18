@@ -71,13 +71,22 @@ function forces(gear,v,grade){
 }
 function acceleration(gear,v,grade){return forces(gear,v,grade).accel}
 function create(seed=(Math.random()*0xffffffff)>>>0){
- return {terrain:makeTerrain(seed),x:0,v:0,gear:'N',rpm:850,grade:0,accel:0,time:0,sinceShift:0,struggleTime:0,struggleStartV:0,impact:null,overrev:0,stall:0,failure:null};
+ return {terrain:makeTerrain(seed),x:0,v:0,gear:'N',rpm:850,grade:0,accel:0,time:0,sinceShift:0,struggleTime:0,struggleStartV:0,impact:null,overrev:0,stall:0,launchBog:null,failure:null,failureCause:null};
 }
+const BAD_LAUNCH_SECONDS=2.35, LAUNCH_SPEED=1.25;
+function badLaunch(gear,speed){return Number(gear)>=2&&speed<LAUNCH_SPEED}
 function shift(d,gear){
- // Forward-only hill course; reverse is not a valid driving gear here.
- if(gear==='R')return false;
+ // Forward-only hill course: neither rolling nor stationary cars engage reverse.
+ if(d.failure||(!ratios[gear]&&gear!=='N'))return false;
  const from=d.gear, before=forces(from,d.v,d.grade), after=forces(gear,d.v,d.grade);
- d.gear=gear;d.sinceShift=0;d.struggleTime=0;d.struggleStartV=d.v;d.rpm=after.rpm;
+ const previousRPM=d.rpm;
+ // With automatic clutch engagement, high gears cannot launch this trainer
+ // from rest. Let the learner hear/see the engine bog before it stalls.
+ const wasBogging=!!d.launchBog;
+ if(badLaunch(gear,d.v)){
+  if(!d.launchBog)d.launchBog={elapsed:0,speed:d.v,rpm:Math.max(850,previousRPM)};
+ }else if(wasBogging){d.launchBog=null;d.stall=0}
+ d.gear=gear;d.sinceShift=0;d.struggleTime=0;d.struggleStartV=d.v;d.rpm=d.launchBog?previousRPM:after.rpm;
  d.impact={from,to:gear,before,after,time:d.time,speed:d.v};d.accel=after.accel;return true;
 }
 const GRACE=8, REDLINE=5700;
@@ -85,6 +94,20 @@ function tick(d,dt){
  if(d.failure)return;
  d.time+=dt;d.sinceShift+=dt;
  const p=d.terrain.sample(d.x);d.grade=p.grade;
+ if(d.launchBog){
+  const b=d.launchBog;
+  b.elapsed=Math.min(BAD_LAUNCH_SECONDS,b.elapsed+dt);
+  const t=b.elapsed/BAD_LAUNCH_SECONDS;
+  // A short, small lurch (never a reverse movement) followed by a stop.
+  const speed=b.speed*Math.max(0,1-t*2)+.48*Math.sin(Math.PI*t)*(1-t);
+  d.accel=dt>0?(speed-d.v)/dt:0;d.v=speed;d.x+=speed*dt;
+  d.rpm=Math.max(0,b.rpm*Math.pow(1-t,.72)*(.89+.11*Math.cos(b.elapsed*35)));
+  d.stall=b.elapsed;
+  if(b.elapsed>=BAD_LAUNCH_SECONDS-1e-8){
+   d.failure='stall';d.failureCause='badLaunch';d.rpm=0;d.v=0;d.accel=0;
+  }
+  return;
+ }
  d.accel=acceleration(d.gear,d.v,d.grade);
  if(d.grade>.055&&d.accel<-.35&&d.gear!=='N'){
   if(d.struggleTime===0)d.struggleStartV=d.v;
@@ -96,9 +119,11 @@ function tick(d,dt){
  const tooLow=Number(d.gear)>=2&&rawRPM(d.gear,d.v)<930&&d.v<4;
  if(tooLow){d.stall+=dt}else{d.stall=Math.max(0,d.stall-dt*2.8)}
  if(d.overrev>=GRACE)d.failure='overrev';
- if(d.stall>=GRACE)d.failure='stall';
+ if(d.stall>=GRACE){d.failure='stall';d.rpm=0;}
 }
 function recommendation(d){
+ if(d.failure)return null;
+ if(d.launchBog)return {gear:'1',reason:'Too high a gear to start — shift into first!'};
  const g=Number(d.gear),v=d.v,r=d.rpm,grade=d.grade;
  if(d.gear==='N'){
   if(v<4.5)return {gear:'1',reason:'First gear gives the strongest pull from a stop.'};
@@ -142,6 +167,8 @@ function recommendation(d){
  return null;
 }
 function warning(d){
+ if(d.failure)return null;
+ if(d.launchBog)return {type:'stall',label:'Engine bogging · shift into first!',remaining:Math.max(0,BAD_LAUNCH_SECONDS-d.launchBog.elapsed)};
  if(d.overrev>.05&&d.rpm>REDLINE)return {type:'overrev',label:'Over-rev risk · shift up!',remaining:Math.max(0,GRACE-d.overrev)};
  if(d.stall>.05&&Number(d.gear)>=2&&rawRPM(d.gear,d.v)<930&&d.v<4)return {type:'stall',label:'Stall risk · shift down!',remaining:Math.max(0,GRACE-d.stall)};
  if(d.rpm>4400&&d.gear!=='N')return {type:'caution',label:'High RPM · shift up'};
@@ -152,7 +179,9 @@ function warning(d){
 // simulation time so pausing or opening statistics never counts against a shift.
 function shiftFeedback(d,actual,expected,promptedAt){
  const good={kind:'good',text:'Nice shift!'};
- if(actual==='?'||actual==='R'||(!ratios[actual]&&actual!=='N')||(expected&&actual!==expected))
+ if(actual==='R')return {kind:'wrong',text:'Reverse blocked'};
+ if(badLaunch(actual,d.v))return {kind:'wrong',text:'Too high to start'};
+ if(actual==='?'||(!ratios[actual]&&actual!=='N')||(expected&&actual!==expected))
   return {kind:'wrong',text:'Wrong gear'};
  if(d.gear==='N'&&actual==='1'&&d.v<4.5)return good;
  if(expected){
@@ -190,19 +219,26 @@ function cameraFrame(d,w,h,scale,exaggeration){
  const cam=d.camera,dt=clamp(d.time-cam.time,0,.15);cam.time=d.time;
  if(dt>0){
   const wanted=d.x-target/scale;
-  const follow=Math.max(0,d.v+(wanted-cam.left)*2.8);
+  const follow=Math.max(0,d.v+clamp((wanted-cam.left)*2.8,-d.v,15));
   let pace=follow;
   const impact=d.impact,elapsed=impact?d.time-impact.time:Infinity;
-  if(impact&&elapsed>=0&&elapsed<2.65&&Number(impact.from)>Number(impact.to)&&
+  if(impact&&elapsed>=0&&elapsed<3.8&&Number(impact.from)>Number(impact.to)&&
      impact.after.accel>impact.before.accel+.65&&impact.speed>4){
-   const weight=smooth(clamp(elapsed/.16,0,1))*(1-smooth(clamp((elapsed-1.45)/1.20,0,1)));
-   const oldPace=Math.max(0,impact.speed+Math.min(0,impact.before.accel)*elapsed);
-   pace=lerp(follow,Math.min(follow,oldPace),weight);
+   // Cinematic lag scales with the actual improvement in pulling force.
+   // The camera rolls more slowly for a moment while the car accelerates
+   // through the same undistorted world. Never change the car's position.
+   const gain=impact.after.accel-impact.before.accel;
+   const intensity=clamp(gain/3.8,.2,1);
+   const room=1-smooth(clamp(((d.x-cam.left)*scale/w-.52)/.13,0,1));
+   const weight=smooth(clamp(elapsed/.25,0,1))*(1-smooth(clamp((elapsed-2.25)/1.55,0,1)))*room;
+   const slowPace=Math.max(impact.speed*.16,impact.speed+Math.min(0,impact.before.accel)*elapsed
+      -(5.7+impact.speed*.13)*intensity*smooth(clamp(elapsed/.65,0,1)));
+   pace=lerp(follow,Math.min(follow,slowPace),weight);
   }
   const velocity=lerp(cam.velocity,pace,1-Math.exp(-dt*7));
   // Never reverse the camera or allow the car to leave the frame.
   const next=clamp(cam.left+Math.max(0,velocity)*dt,
-    Math.max(cam.left,d.x-w*.54/scale),d.x-w*.12/scale);
+    Math.max(cam.left,d.x-w*.65/scale),d.x-w*.12/scale);
   cam.velocity=(next-cam.left)/dt;cam.left=next;
   cam.elev=lerp(cam.elev,at.height,1-Math.exp(-dt*2.5));
  }
@@ -210,7 +246,7 @@ function cameraFrame(d,w,h,scale,exaggeration){
  const anchor=(d.x-cam.left)*scale;
  return {at,cam,anchor};
 }
-const api={makeTerrain,create,shift,tick,recommendation,warning,shiftFeedback,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE};
+const api={makeTerrain,create,shift,tick,recommendation,warning,shiftFeedback,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE,BAD_LAUNCH_SECONDS};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return}
 root.HillDrive=api;
 
@@ -373,8 +409,11 @@ function render(canvas,d){
  // rises as the wheels start pulling. Wheels remain planted on the slope.
  const lean=clamp(d.accel,-4.5,4.5)*-.025;
  const lugging=at.grade>.05&&d.accel<-.65&&Number(d.gear)>1;
- const shudder=lugging?Math.sin(d.time*35)*Math.min(2.4,-d.accel*.48):0;
- c.save();c.translate(0,-7+shudder);c.rotate(lean);c.translate(0,7);
+ const bog=d.launchBog&&!d.failure?d.launchBog:null;
+ const shake=bog?(1-bog.elapsed/BAD_LAUNCH_SECONDS*.55):0;
+ const shudder=bog?Math.sin(bog.elapsed*44)*4.6*shake:lugging?Math.sin(d.time*35)*Math.min(2.4,-d.accel*.48):0;
+ const judder=bog?Math.sin(bog.elapsed*31)*.12*shake:0;
+ c.save();c.translate(bog?Math.sin(bog.elapsed*38)*2.8*shake:0,-7+shudder);c.rotate(lean+judder);c.translate(0,7);
  c.fillStyle='#a84922';c.beginPath();c.roundRect(-36,-27,72,22,7);c.fill();
  c.fillStyle='#f28b38';c.beginPath();c.moveTo(-37,-12);c.lineTo(-35,-27);c.quadraticCurveTo(-27,-29,-20,-30);c.lineTo(-8,-45);c.quadraticCurveTo(5,-48,19,-41);c.lineTo(29,-31);c.lineTo(36,-28);c.quadraticCurveTo(41,-25,40,-12);c.lineTo(34,-8);c.lineTo(-31,-8);c.closePath();c.fill();
  c.fillStyle='#253d4e';c.beginPath();c.moveTo(-15,-31);c.lineTo(-6,-41);c.lineTo(5,-42);c.lineTo(5,-31);c.closePath();c.fill();

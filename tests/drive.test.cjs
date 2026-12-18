@@ -118,11 +118,11 @@ test('a helpful downshift produces relative car movement, then the camera catche
     drive.tick(d,1/60);
     const f = drive.cameraFrame(d,w,h,scale,2.5);
     assert.ok(f.cam.left >= priorLeft, 'the camera never reverses');
-    assert.ok(f.anchor >= w*.12 - 1e-8 && f.anchor <= w*.54 + 1e-8);
+    assert.ok(f.anchor >= w*.12 - 1e-8 && f.anchor <= w*.65 + 1e-8);
     peak = Math.max(peak,f.anchor); priorLeft = f.cam.left; settled = f.anchor;
   }
-  assert.ok(peak > initial + w*.10, 'the car surges noticeably forward relative to the camera');
-  assert.ok(settled < peak - w*.035, 'the camera catches up after the surge');
+  assert.ok(peak > initial + w*.25, 'a strong downshift surges by more than two small car lengths');
+  assert.ok(settled < peak - w*.12, 'the camera catches up after the surge');
 });
 
 test('shift coaching rewards timely shifts, flags delays and mistakes, and uses simulation time', () => {
@@ -166,4 +166,60 @@ test('sustained steep hills require a lower gear instead of coasting through in 
   assert.ok(drive.acceleration('5', 22, 0.155) < -3);
   assert.ok(drive.acceleration('4', 22, 0.155) < 0);
   assert.ok(drive.acceleration('3', 22, 0.155) > 1);
+});
+
+test('selecting high gears from rest bogs and stalls the engine instead of creeping forward', () => {
+  for(const gear of ['2','3','4','5']){
+    const car=drive.create(123);
+    assert.equal(drive.shiftFeedback(car,gear,'1',0).text,'Too high to start');
+    assert.ok(drive.shift(car,gear));
+    assert.ok(car.launchBog);
+    assert.equal(drive.recommendation(car).gear,'1');
+    let previous=car.x;
+    for(let t=0;t<drive.BAD_LAUNCH_SECONDS+.1;t+=.01){
+      drive.tick(car,.01);
+      assert.ok(car.x>=previous&&car.v>=0&&car.v<1.25,'no reverse or useful launch');
+      previous=car.x;
+    }
+    assert.equal(car.failure,'stall');
+    assert.equal(car.failureCause,'badLaunch');
+    assert.equal(car.rpm,0);
+    assert.equal(car.v,0);
+    assert.ok(car.x<1);
+  }
+});
+
+test('the learner can save a bad launch by selecting first before the stall', () => {
+  const car=drive.create(123);
+  drive.shift(car,'5');
+  for(let i=0;i<100;i++)drive.tick(car,.01);
+  assert.equal(car.failure,null);
+  assert.ok(car.rpm<850);
+  drive.shift(car,'1');
+  assert.equal(car.launchBog,null);
+  assert.equal(car.stall,0);
+  for(let i=0;i<100;i++)drive.tick(car,.01);
+  assert.equal(car.failure,null);
+  assert.ok(car.v>2,'first gear restores useful acceleration');
+});
+
+test('neutral cancels a bad launch, and reselecting another high gear does not reset its timer', () => {
+  const car=drive.create(12);
+  drive.shift(car,'5');drive.tick(car,.7);
+  const elapsed=car.launchBog.elapsed;
+  drive.shift(car,'3');assert.equal(car.launchBog.elapsed,elapsed);
+  drive.shift(car,'N');assert.equal(car.launchBog,null);assert.equal(car.stall,0);
+  drive.tick(car,.1);assert.equal(car.rpm,850);
+});
+
+test('reverse cannot engage in hill drive, from rest or while moving', () => {
+  for(const speed of [0,2,20,37]){
+    const car=drive.create(123);
+    car.v=speed;drive.shift(car,speed===0?'N':'1');
+    const before={gear:car.gear,v:car.v,x:car.x,impact:car.impact};
+    assert.equal(drive.shift(car,'R'),false);
+    assert.equal(drive.shiftFeedback(car,'R','1',0).text,'Reverse blocked');
+    assert.deepEqual({gear:car.gear,v:car.v,x:car.x,impact:car.impact},before);
+    drive.tick(car,.1);assert.ok(car.x>=before.x);
+  }
 });

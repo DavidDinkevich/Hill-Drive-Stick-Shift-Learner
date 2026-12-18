@@ -66,7 +66,7 @@ function setDrivePrompt(s,r){
  s.reason=r?.reason||'Keep driving. Watch the RPM and the road.';
 }
 function startGame(mode,diff,show=true){
- cancelTimer();stopDrag();clearShiftReaction();
+ cancelTimer();stopDrag();clearShiftReaction();silenceAudio();
  if(el('mistakeDialog').open)el('mistakeDialog').close();
  session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':E.nextGear('N',diff,null),streak:0,state:'playing',actual:null,feedback:'',paused:false};
  if(diff==='drive'){session.drive=D.create();setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
@@ -122,12 +122,16 @@ function advance(){
 function driveAnswer(actual){
  const s=session, expected=s.target, record=getRecord(s.mode,s.difficulty);
  const reaction=D.shiftFeedback(s.drive,actual,expected,s.promptedAt);
+ const wasBogging=!!s.drive.launchBog;
  const valid=actual!=='?'&&actual!=='R'&&D.shift(s.drive,actual);
+ // Trigger from the shift gesture itself for mobile audio autoplay policies.
+ if(valid&&s.drive.launchBog&&!wasBogging)playEngine(true);
+ if(valid&&wasBogging&&!s.drive.launchBog){stopStallSound();if(soundEnabled)playEngine(true)}
  showShiftReaction(reaction);
  // A voluntary shift while holding is an experiment, not a failed guided shift.
  if(!expected){
    if(valid){record.freeShifts=(record.freeShifts||0)+1;s.previous=s.source;s.source=actual;s.reason='Gear changed. Watch the engine response.';s.feedback=''}
-   else {s.feedback='Reverse is not used on the forward hill course.';s.feedbackType='bad'}
+   else {s.feedback='Reverse is blocked on this forward course.';s.feedbackType='bad'}
    save();renderGame();return;
  }
  const correct=actual===expected;
@@ -141,7 +145,7 @@ function driveAnswer(actual){
  }else{
    s.streak=0;
    if(valid){s.previous=s.source;s.source=actual}
-   s.state='mistake';s.feedback=actual==='?'?'Incorrect. Keep going.':actual==='R'?'Reverse is not available on this forward course.':names[actual]+' selected. Watch the engine response.';s.feedbackType='bad';renderGame();
+   s.state='mistake';s.feedback=actual==='?'?'Incorrect. Keep going.':actual==='R'?'Reverse is blocked on this forward course.':s.drive.launchBog?'Too high a gear to start. The engine is struggling.':names[actual]+' selected. Watch the engine response.';s.feedbackType='bad';renderGame();
    timer=setTimeout(()=>{
     timer=null;if(session!==s||s.state!=='mistake')return;
     s.state='playing';s.actual=null;s.target=null;s.feedback='';s.feedbackType='';
@@ -316,12 +320,41 @@ const audio=el('engineAudio');
 audio.muted=false;audio.volume=.72;audio.preservesPitch=false;audio.webkitPreservesPitch=false;audio.mozPreservesPitch=false;
 let context=null,voice=null,voiceGain=null,voicePending=false,voiceResumePending=false,voiceBroken=false,voicePlaying=false;
 let lastRate=1,lastRateTime=0,lastNativeRateTime=0,nativeBlobURL=null,nativeBlobUsed=false;
+const stallAudio=el('stallAudio'),stallRate=window.StallAudio.SAMPLE_RATE;
+const stallSamples=window.StallAudio.makeStallSound(D.BAD_LAUNCH_SECONDS,stallRate);
+stallAudio.src=URL.createObjectURL(new Blob([window.StallAudio.encodeWav(stallSamples,stallRate)],{type:'audio/wav'}));
+stallAudio.volume=.85;
+let stallSource=null,stallBuffer=null,stallPlayback=null;
+function stopStallSound(){
+ if(stallSource){try{stallSource.stop()}catch{}stallSource.disconnect();stallSource=null}
+ if(!stallAudio.paused)stallAudio.pause();
+ stallPlayback=null;
+}
+function playStallSound(d){
+ if(!soundEnabled||!soundActive()||!d.launchBog||d.failure||stallPlayback===d.launchBog)return;
+ stopStallSound();silenceEngine();stallPlayback=d.launchBog;
+ const offset=Math.max(0,Math.min(D.BAD_LAUNCH_SECONDS-.02,d.launchBog.elapsed));
+ // Use the already-unlocked context in Smooth mode. No async fetch or new
+ // audio context is needed when shifting, and the native WAV is a fallback.
+ if(audioMode==='smooth'&&context?.state==='running'){
+  try{
+   if(!stallBuffer){stallBuffer=context.createBuffer(1,stallSamples.length,stallRate);stallBuffer.copyToChannel(stallSamples,0)}
+   const source=context.createBufferSource();source.buffer=stallBuffer;
+   const gain=context.createGain();gain.gain.value=.76;
+   source.connect(gain);gain.connect(context.destination);
+   source.onended=()=>{try{source.disconnect();gain.disconnect()}catch{};if(stallSource===source)stallSource=null};
+   source.start(0,offset);stallSource=source;return;
+  }catch{}
+ }
+ try{stallAudio.currentTime=offset;const result=stallAudio.play();if(result?.catch)result.catch(()=>{});}catch{}
+}
 // Load the loop once into memory, avoiding media-range re-fetches at loop boundaries.
 const loopData=fetch('engine-loop-v2.wav').then(response=>{if(!response.ok)throw Error('Audio unavailable');return response.arrayBuffer()}).then(buffer=>{
  nativeBlobURL=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));
  return buffer;
 }).catch(()=>null);
 function soundActive(){return !!session?.drive&&screen==='game'&&!session.paused&&session.state!=='ended'&&!document.hidden&&!el('mistakeDialog').open}
+function engineSoundActive(){return soundActive()&&!session.drive.launchBog}
 function smoothReady(){return !!voice&&context?.state==='running'&&!voiceBroken}
 function persistAudio(){try{localStorage.setItem('gear-engine-sound',soundEnabled?'on':'off');localStorage.setItem('gear-audio-mode',audioMode)}catch{}}
 function setAudioMode(mode){audioMode=mode;persistAudio()}
@@ -343,7 +376,7 @@ function renderDriveHUD(drawScene=true){
  box.hidden=!warning||s.state==='ended';box.classList.toggle('danger-warning',warning&&warning.type!=='caution');
  box.textContent=warning?warning.label+(warning.remaining!==undefined?' · '+Math.ceil(warning.remaining)+'s to recover':''):'';
  el('pauseButton').textContent=s.paused?'Resume':'Pause';el('pauseButton').setAttribute('aria-pressed',String(s.paused));
- el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?'Engine stopped':'Paused';
+ el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?(d.failure==='stall'?'Engine stalled':'Engine stopped'):'Paused';
  el('soundButton').textContent=soundEnabled?(audioBlocked&&!smoothReady()?'Enable sound':'Sound on'):'Sound off';el('soundButton').setAttribute('aria-pressed',String(soundEnabled&&(!audioBlocked||smoothReady())));
  el('audioMode').textContent=audioMode==='smooth'?'Smooth':'Compatible';el('audioMode').setAttribute('aria-label','Audio mode: '+audioMode+'. Tap to switch.');
  if(drawScene)D.render(el('roadCanvas'),d);
@@ -354,14 +387,14 @@ function fadeVoice(on){
 }
 function nativePlay(explicit=false){
  if(explicit)audioBlocked=false;
- if(!soundEnabled||!soundActive()||audioBlocked||audioPending||!audio.paused)return;
+ if(!soundEnabled||!engineSoundActive()||audioBlocked||audioPending||!audio.paused)return;
  if(nativeBlobURL&&!nativeBlobUsed){audio.src=nativeBlobURL;nativeBlobUsed=true}
  audio.muted=false;audio.preservesPitch=false;audio.webkitPreservesPitch=false;
  if(session?.drive)audio.playbackRate=rateFor(session.drive.rpm);
  audioPending=true;
  try{
    const result=audio.play();
-   if(result&&typeof result.then==='function')result.then(()=>{audioPending=false;if(!soundEnabled||!soundActive()||(audioMode==='smooth'&&smoothReady()))audio.pause()}).catch(()=>{audioPending=false;audioBlocked=true});
+   if(result&&typeof result.then==='function')result.then(()=>{audioPending=false;if(!soundEnabled||!engineSoundActive()||(audioMode==='smooth'&&smoothReady()))audio.pause()}).catch(()=>{audioPending=false;audioBlocked=true});
    else audioPending=false;
  }catch{audioPending=false;audioBlocked=true}
 }
@@ -369,7 +402,7 @@ function rateFor(rpm){return .72+Math.min(1.18,Math.max(0,rpm-800)/4550)}
 function fallback(){
  voiceBroken=true;fadeVoice(false);
  setAudioMode('compatible');
- if(soundEnabled&&soundActive())nativePlay();
+ if(soundEnabled&&engineSoundActive())nativePlay();
 }
 function prepareVoice(){
  if(!context||voice||voicePending||voiceBroken)return;
@@ -384,7 +417,7 @@ function prepareVoice(){
    voiceGain=context.createGain();voiceGain.gain.value=0;
    lastRate=rateFor(session?.drive?.rpm||850);voice.playbackRate.value=lastRate;
    voice.connect(voiceGain);voiceGain.connect(context.destination);voice.start();
-   if(audioMode==='smooth'&&soundEnabled&&soundActive()&&context.state==='running'){
+   if(audioMode==='smooth'&&soundEnabled&&engineSoundActive()&&context.state==='running'){
      fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false;
    }
  }).catch(fallback).finally(()=>{voicePending=false});
@@ -399,6 +432,7 @@ function resumeVoice(explicit){
 function playEngine(explicit=false){
  if(explicit)audioBlocked=false;
  if(!soundEnabled||!soundActive())return;
+ if(session.drive.launchBog){playStallSound(session.drive);return}
  if(audioMode==='compatible'){nativePlay(explicit);return}
  if(!context&&!voiceBroken&&explicit){
    // Establish a playback audio session from a genuine user gesture.
@@ -406,7 +440,7 @@ function playEngine(explicit=false){
    const AC=window.AudioContext||window.webkitAudioContext;
    if(!AC){fallback();nativePlay(explicit);return}
    try{context=new AC();context.addEventListener?.('statechange',()=>{
-     if(context.state==='running'){prepareVoice();if(smoothReady()&&soundEnabled&&soundActive()&&audioMode==='smooth'){fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false}}
+     if(context.state==='running'){prepareVoice();if(smoothReady()&&soundEnabled&&engineSoundActive()&&audioMode==='smooth'){fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false}}
    })}catch{fallback();nativePlay(explicit);return}
  }
  if(voiceBroken){nativePlay(explicit);return}
@@ -416,7 +450,8 @@ function playEngine(explicit=false){
  if(smoothReady()){fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false}
  else nativePlay(explicit);
 }
-function silenceAudio(){fadeVoice(false);if(!audio.paused)audio.pause()}
+function silenceEngine(){fadeVoice(false);if(!audio.paused)audio.pause()}
+function silenceAudio(){silenceEngine();stopStallSound()}
 audio.addEventListener('error',()=>{if(!smoothReady())audioBlocked=true});
 el('soundButton').addEventListener('click',()=>{
  if(audioBlocked&&!smoothReady()){soundEnabled=true;playEngine(true)}
@@ -426,9 +461,9 @@ el('soundButton').addEventListener('click',()=>{
 });
 el('audioMode').addEventListener('click',()=>{
  if(audioMode==='smooth'){
-   setAudioMode('compatible');fadeVoice(false);if(soundEnabled)nativePlay(true);
+   setAudioMode('compatible');silenceAudio();if(soundEnabled)playEngine(true);
  }else{
-   voiceBroken=false;setAudioMode('smooth');if(soundEnabled)playEngine(true);
+   voiceBroken=false;setAudioMode('smooth');silenceAudio();if(soundEnabled)playEngine(true);
  }
  renderDriveHUD();
 });
@@ -440,6 +475,8 @@ el('pauseButton').addEventListener('click',()=>{
 });
 function updateAudio(active,d){
  if(!active||!soundEnabled){silenceAudio();return}
+ if(d.launchBog){silenceEngine();playStallSound(d);return}
+ if(stallPlayback)stopStallSound();
  const rate=rateFor(d.rpm),now=performance.now();
  if(audioMode==='smooth'&&smoothReady()){
    fadeVoice(true);if(!audio.paused)audio.pause();
@@ -462,7 +499,7 @@ function updateAudio(active,d){
 function engineFailure(s){
  cancelTimer();stopDrag();clearShiftReaction();
  const r=getRecord(s.mode,s.difficulty);r.failures=r.failures||{overrev:0,stall:0};r.failures[s.drive.failure]=(r.failures[s.drive.failure]||0)+1;save();
- s.state='ended';s.actual=null;s.feedback=s.drive.failure==='stall'?'The RPM stayed too low for too long. Try shifting down sooner.':'The RPM stayed in the red zone too long. Try shifting up sooner.';s.feedbackType='bad';renderGame();
+ s.state='ended';s.actual=null;s.feedback=s.drive.failureCause==='badLaunch'?'The engine stalled. Start in first gear.':s.drive.failure==='stall'?'The RPM stayed too low for too long. Try shifting down sooner.':'The RPM stayed in the red zone too long. Try shifting up sooner.';s.feedbackType='bad';renderGame();
 }
 function frame(now){
  const dt=lastFrame?Math.min(.05,(now-lastFrame)/1000):0;lastFrame=now;

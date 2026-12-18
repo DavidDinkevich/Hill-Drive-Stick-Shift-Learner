@@ -21,7 +21,7 @@ For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the s
 - **Teacher:** read the highlighted gear aloud, then record correct or missed answers.
 - **Student:** drag the virtual shifter across a forgiving H-pattern, continuously from the previous gear. The requested gear is shown in text, but the gear positions aren't labeled.
 - **Any gear:** randomized memory drill across all seven gear positions, including reverse and neutral.
-- **Hill drive:** a procedurally generated side-scrolling driving course with sustained variable-grade climbs, automatic throttle, a color-banded RPM meter, suggested shifts, engine sound, and forgiving stall/over-rev recovery periods. Fixed-scale parallax layers keep scenery spacing stable; the lagging follow camera lets the car surge forward on a helpful downshift before catching up. A brief coaching reaction after each shift encourages timely changes without penalizing the score for slower responses. Reverse is not used on this forward-driving course.
+- **Hill drive:** a procedurally generated side-scrolling driving course with sustained variable-grade climbs, automatic throttle, a color-banded RPM meter, suggested shifts, engine sound, and forgiving stall/over-rev recovery periods. Fixed-scale parallax layers keep scenery spacing stable; the cinematic lagging camera lets the car surge more than two car lengths forward on a strong downshift before catching up. Starting in a high gear causes a brief mechanical shudder, an original sputtering sound and a stall unless the learner corrects it. A brief coaching reaction after each shift encourages timely changes without penalizing the score for slower responses. Reverse is blocked at every speed on this forward-driving course.
 - **Statistics:** separate records per mode and practice type, high scores, mistakes, and transition/confusion matrices. All records are stored locally in the browser and are not uploaded.
 
 ## Project layout
@@ -33,6 +33,7 @@ For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the s
 | `docs/engine.js` | H-pattern gesture logic, gear selection, and statistics |
 | `docs/drive.js` | Procedural terrain, simulated vehicle dynamics, recommendations, and Canvas renderer |
 | `docs/app.js` | UI, game state, audio, pointer input, and persistence |
+| `docs/stall-audio.js` | Deterministic procedural stall sound and native WAV encoder |
 | `docs/manifest.webmanifest`, `docs/sw.js` | PWA metadata and offline caching |
 | `docs/*.png`, `docs/engine-loop-v2.wav` | Included icons and engine audio asset |
 | `tests/` | Deterministic smoke and regression tests |
@@ -47,11 +48,11 @@ Use Node.js 18 or newer:
 node --test tests/*.test.cjs
 ```
 
-The tests cover gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, fixed-scale road motion, camera surge and recovery, shift timing feedback, gear-dependent cruising speed, sustained steep climbs, and simulated guided drives with a reaction delay.
+The tests cover gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, fixed-scale road motion, camera surge and recovery, shift timing feedback, high-gear launch stall and recovery, reverse lockout, procedural stall sound, gear-dependent cruising speed, sustained steep climbs, and simulated guided drives with a reaction delay.
 
 ## Model limitations
 
-Hill drive deliberately exaggerates vehicle acceleration and grades for learning. It is an arcade simulation, not a calibrated model of a real vehicle. It does not simulate clutch or brake control, nor replace supervised driving lessons. Practice while parked, with the engine off.
+Hill drive deliberately exaggerates vehicle acceleration and grades for learning. It is an arcade simulation, not a calibrated model of a real vehicle. The automatic-clutch launch model requires first from rest; it does not simulate clutch modulation or brake control, nor replace supervised driving lessons. Practice while parked, with the engine off.
 
 The app uses browser-local storage; scores are scoped to the current browser and site origin. They are not included in this repository. Code updates preserve existing stats when the storage keys and data format remain compatible.
 
