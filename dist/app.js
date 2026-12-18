@@ -1,0 +1,466 @@
+(() => {
+'use strict';
+const E=window.GearEngine, D=window.HillDrive, {gears,positions,names}=E;
+const el=id=>document.getElementById(id), SVG='http://www.w3.org/2000/svg', STORE='gear-trainer-stats-v2';
+const modes=['teacher','student'], difficulties=['any','drive','realistic'];
+let storageOK=true, data={}, difficulty='any', session=null, screen='home', returnScreen='home', timer=null, drag=null;
+const makeKey=(mode,diff)=>mode+':'+diff;
+try {
+ const parsed=JSON.parse(localStorage.getItem(STORE)||'{}');
+ for(const mode of modes) for(const diff of difficulties){
+  const key=makeKey(mode,diff), value=parsed[key];
+  if(value&&typeof value==='object')data[key]={...E.emptyRecord(),...value};
+ }
+} catch {storageOK=false}
+function getRecord(mode,diff){const key=makeKey(mode,diff);return data[key]|| (data[key]=E.emptyRecord())}
+function save(){try{localStorage.setItem(STORE,JSON.stringify(data));storageOK=true}catch{storageOK=false}}
+function titleCase(s){return s[0].toUpperCase()+s.slice(1)}
+const difficultyNames={any:'Any gear',drive:'Hill drive',realistic:'Classic (old)'};
+function setScreen(name){
+ screen=name;for(const id of ['home','game','stats'])el(id).hidden=id!==name;
+ if(name==='home')updateHome();
+ if(name==='stats')renderStats();
+ window.scrollTo(0,0);
+}
+function updateHome(){
+ document.querySelectorAll('[data-difficulty]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.difficulty===difficulty)));
+ el('difficultyHint').textContent=difficulty==='any'?'Any different gear, reverse or neutral can come next.':'Drive over hills with automatic throttle, guided shifts, and a forgiving RPM and stall challenge.';
+ for(const mode of modes)el('home'+titleCase(mode)+'Best').textContent='Best: '+getRecord(mode,difficulty).best;
+}
+document.querySelectorAll('[data-difficulty]').forEach(b=>b.addEventListener('click',()=>{difficulty=b.dataset.difficulty;updateHome()}));
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>startGame(b.dataset.mode,difficulty)));
+const nodes={};
+for(const gear of gears){
+ const p=positions[gear], group=document.createElementNS(SVG,'g'), circle=document.createElementNS(SVG,'circle'), label=document.createElementNS(SVG,'text');
+ group.setAttribute('class','gear'+(gear==='N'?' neutral':''));
+ group.setAttribute('transform',`translate(${p.x} ${p.y})`);
+ circle.setAttribute('r',gear==='N'?25:33);label.textContent=gear;label.setAttribute('y','-1');
+ group.append(circle,label);el('gearNodes').append(group);nodes[gear]={group,label};
+}
+function placeKnob(p){
+ el('knob').setAttribute('transform',`translate(${p.x} ${p.y})`);
+}
+function stopDrag(){
+ if(!drag)return;
+ const pointerId=drag.pointerId;drag=null;
+ if(el('pattern').hasPointerCapture(pointerId))el('pattern').releasePointerCapture(pointerId);
+}
+function cancelTimer(){if(timer!==null){clearTimeout(timer);timer=null}}
+function startGame(mode,diff,show=true){
+ cancelTimer();stopDrag();
+ if(el('mistakeDialog').open)el('mistakeDialog').close();
+ session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':E.nextGear('N',diff,null),streak:0,state:'playing',actual:null,feedback:'',paused:false};
+ if(diff==='drive'){session.drive=D.create();session.reason='Select first to get moving.';}
+ if(show)setScreen('game');
+ renderGame();
+ if(show&&session.drive&&soundEnabled)playEngine(true);
+}
+function feedback(message,type=''){
+ if(!session)return;
+ session.feedback=message;session.feedbackType=type;
+ el('feedback').textContent=message;el('feedback').className='feedback'+(type?' '+type:'');
+}
+function renderGame(){
+ if(!session)return;
+ const s=session, teacher=s.mode==='teacher', ended=s.state==='ended', good=s.state==='success', mistake=s.state==='mistake', driving=!!s.drive;
+ el('game').classList.toggle('driving',driving);el('driveScene').hidden=!driving;
+ el('gameMode').textContent=titleCase(s.mode)+' · '+difficultyNames[s.difficulty];
+ el('streak').textContent=s.streak;el('best').textContent=getRecord(s.mode,s.difficulty).best;
+ el('promptLabel').textContent=ended?(driving?'Engine stopped':'Streak ended'):s.paused?'Paused':mistake?'Incorrect shift':s.target?(teacher?'Call out':'Shift to'):'Hold gear';
+ el('target').textContent=ended&&driving?(s.drive.failure==='stall'?'Stalled':'Over-rev'):s.target?names[s.target]:names[s.source];
+ el('feedback').textContent=s.feedback||(driving?(s.reason||'Keep driving. Watch the RPM and the road.'):(teacher?'Is the answer correct?':'Drag the shifter toward the requested gear.'));
+ el('feedback').className='feedback'+(s.feedbackType?' '+s.feedbackType:'');
+ for(const gear of gears){
+   const {group,label}=nodes[gear];
+   group.classList.toggle('target',teacher&&!ended&&gear===s.target&&!good&&!mistake);
+   group.classList.toggle('success',good&&gear===s.target);
+   group.classList.toggle('error',(ended||mistake)&&gear===s.actual);
+   group.classList.toggle('expected',(ended&&!driving||mistake)&&gear===s.target);
+   label.style.display=(teacher||ended&&!driving)?'':'none';
+ }
+ el('knob').style.display=teacher?'none':'';
+ el('knob').classList.toggle('correct',good);
+ el('knob').classList.toggle('incorrect',(ended||mistake)&&!driving&&gears.includes(s.actual));
+ const displayGear=driving?s.drive.gear:ended&&gears.includes(s.actual)?s.actual:good?s.target:s.source;
+ if(!drag)placeKnob(positions[displayGear]||positions.N);
+ el('pattern').style.cursor=!teacher&&!ended&&!good&&!mistake&&!s.paused?'grab':'default';
+ el('patternHint').textContent=teacher?('Starting from '+names[s.source]):ended?(driving?'Restart to try again.':'The outline shows the correct position.'):good?'Correct!':driving?'Follow the H-pattern.':'Follow the general H-pattern.';
+ el('teacherControls').hidden=!teacher||ended;
+ el('studentControls').hidden=teacher||ended;
+ el('endedControls').hidden=!ended;
+ el('correct').disabled=s.state!=='playing'||!s.target||s.paused;el('wrong').disabled=s.state!=='playing'||!s.target||s.paused;
+ if(driving)renderDriveHUD();
+}
+function advance(){
+ if(!session)return;
+ const s=session;
+ s.previous=s.source;s.source=s.target;
+ if(s.drive){s.target=null;s.reason='Keep driving. Watch the RPM and the road.'}
+ else s.target=E.nextGear(s.source,s.difficulty,s.previous);
+ s.state='playing';s.actual=null;s.feedback='';s.feedbackType='';
+ renderGame();
+}
+function driveAnswer(actual){
+ const s=session, expected=s.target, record=getRecord(s.mode,s.difficulty);
+ const valid=actual!=='?'&&actual!=='R'&&D.shift(s.drive,actual);
+ // A voluntary shift while holding is an experiment, not a failed guided shift.
+ if(!expected){
+   if(valid){record.freeShifts=(record.freeShifts||0)+1;s.previous=s.source;s.source=actual;s.reason='Gear changed. Watch the engine response.';s.feedback=''}
+   else {s.feedback='Reverse is not used on the forward hill course.';s.feedbackType='bad'}
+   save();renderGame();return;
+ }
+ const correct=actual===expected;
+ if(correct)s.streak++;
+ E.recordAnswer(record,s.source,expected,actual,correct,s.streak);
+ save();s.actual=actual;
+ if(correct){
+   if(s.mode==='teacher'){advance();return}
+   s.state='success';s.feedback='Correct!';s.feedbackType='ok';renderGame();
+   timer=setTimeout(()=>{timer=null;if(session===s&&s.state==='success')advance()},400);
+ }else{
+   s.streak=0;
+   if(valid){s.previous=s.source;s.source=actual}
+   s.state='mistake';s.feedback=actual==='?'?'Incorrect. Keep going.':actual==='R'?'Reverse is not available on this forward course.':names[actual]+' selected. Watch the engine response.';s.feedbackType='bad';renderGame();
+   timer=setTimeout(()=>{
+    timer=null;if(session!==s||s.state!=='mistake')return;
+    s.state='playing';s.actual=null;s.target=null;s.feedback='';s.feedbackType='';
+    const r=D.recommendation(s.drive);s.target=r?.gear||null;s.reason=r?.reason||'Keep driving. Watch the RPM and the road.';
+    renderGame();
+   },700);
+ }
+}
+function answer(actual){
+ if(!session||session.state!=='playing'||session.paused||!actual)return;
+ const s=session;
+ if(s.drive){driveAnswer(actual);return}
+ const correct=actual===s.target;
+ if(correct)s.streak++;
+ E.recordAnswer(getRecord(s.mode,s.difficulty),s.source,s.target,actual,correct,s.streak);
+ save();
+ s.actual=actual;
+ if(correct){
+   if(s.mode==='teacher'){advance();return}
+   s.state='success';s.feedback='Correct!';s.feedbackType='ok';renderGame();
+   timer=setTimeout(()=>{timer=null;if(session===s&&s.state==='success')advance()},480);
+ } else {
+   s.state='ended';s.feedback=actual==='?'?'Incorrect — the streak has ended.':'Selected '+names[actual]+' instead.';s.feedbackType='bad';
+   renderGame();
+ }
+}
+el('correct').addEventListener('click',()=>answer(session?.target));
+el('wrong').addEventListener('click',()=>{
+ if(session?.state!=='playing'||!session.target||session.paused)return;
+ el('mistakeContext').textContent='From '+names[session.source]+' to '+names[session.target]+'.';
+ el('mistakeChoices').replaceChildren();
+ for(const gear of ['1','3','5','2','4','R','N']){
+   const button=document.createElement('button');button.type='button';button.dataset.gear=gear;button.textContent=gear==='N'?'Neutral':gear;button.disabled=gear===session.target;
+   button.addEventListener('click',()=>{el('mistakeDialog').close();answer(gear)});
+   el('mistakeChoices').append(button);
+ }
+ el('mistakeDialog').showModal();
+});
+el('unknown').addEventListener('click',()=>{el('mistakeDialog').close();answer('?')});
+el('cancelMistake').addEventListener('click',()=>el('mistakeDialog').close());
+el('restart').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
+el('retry').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
+el('menu').addEventListener('click',()=>{cancelTimer();stopDrag();session=null;setScreen('home')});
+const pattern=el('pattern');
+function getPoint(event){
+ const point=pattern.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+ return point.matrixTransform(pattern.getScreenCTM().inverse());
+}
+function pointerToGate(event){
+ const p=getPoint(event);
+ return {x:p.x-drag.offset.x,y:p.y-drag.offset.y};
+}
+pattern.addEventListener('pointerdown',event=>{
+ if(!session||session.mode!=='student'||session.state!=='playing'||session.paused||drag||event.button!==0)return;
+ const pointer=getPoint(event), knob=positions[session.source];
+ if(E.distance(pointer,knob)>55){feedback('Start at the white shifter.');return}
+ event.preventDefault();
+ drag={pointerId:event.pointerId,knob:{...knob},last:{...knob},offset:{x:pointer.x-knob.x,y:pointer.y-knob.y}};
+ pattern.setPointerCapture(event.pointerId);pattern.style.cursor='grabbing';
+ if(!session.drive)feedback('Move toward the requested gear.');
+});
+function move(event){
+ if(!drag||event.pointerId!==drag.pointerId)return;
+ if(event.cancelable)event.preventDefault();
+ const samples=event.getCoalescedEvents?.()||[];
+ for(const sample of samples.length?samples:[event]){
+   const p=pointerToGate(sample);
+   let arrived=false;
+   drag.knob=E.slideGate(drag.knob,drag.last,p,knob=>{
+     if(session.target&&E.hitGear(knob)===session.target){arrived=true;return false}
+   });
+   drag.last=p;
+   placeKnob(drag.knob);
+   if(arrived){
+     const target=session.target;
+     stopDrag();
+     answer(target);
+     return;
+   }
+ }
+}
+pattern.addEventListener('pointermove',move);
+pattern.addEventListener('pointerup',event=>{
+ if(!drag||event.pointerId!==drag.pointerId)return;
+ move(event);
+ // Correct arrivals commit as soon as they happen; their later release
+ // must not submit a second answer or accidentally penalize the player.
+ if(!drag)return;
+ const selected=E.finishGear(drag.knob,session.source);
+ stopDrag();pattern.style.cursor='grab';
+ if(selected){answer(selected)}else{placeKnob(positions[session.source]);feedback('Move toward another gear to complete the shift.');el('patternHint').textContent='Follow the general H-pattern.'}
+});
+pattern.addEventListener('pointercancel',event=>{if(drag?.pointerId===event.pointerId){stopDrag();if(session)renderGame()}});
+pattern.addEventListener('lostpointercapture',event=>{if(drag?.pointerId===event.pointerId){drag=null;if(session)renderGame()}});
+function openStats(from){returnScreen=from;stopDrag();el('difficultyFilter').value=from==='game'&&session?session.difficulty:difficulty;el('modeFilter').value=from==='game'&&session?session.mode:'all';if(from==='game'&&session)renderGame();setScreen('stats')}
+el('homeStats').addEventListener('click',()=>openStats('home'));
+el('gameStats').addEventListener('click',()=>openStats('game'));
+el('results').addEventListener('click',()=>openStats('game'));
+el('statsBack').addEventListener('click',()=>{setScreen(returnScreen==='game'&&session?'game':'home');if(screen==='game'){renderGame();if(session.drive&&!session.paused&&session.state!=='ended'&&soundEnabled)playEngine(true)}});
+function create(tag,cls,text){
+ const node=document.createElement(tag);
+ if(cls)node.className=cls;if(text!==undefined)node.textContent=text;
+ return node;
+}
+function renderStats(){
+ const mode=el('modeFilter').value,diff=el('difficultyFilter').value;
+ const records=[];
+ for(const m of modes)for(const d of difficulties)if((mode==='all'||m===mode)&&(diff==='all'||d===diff))records.push(getRecord(m,d));
+ const total=E.aggregate(records);
+ el('driveStats').hidden=diff!=='drive'&&diff!=='all';
+ const drives=modes.filter(m=>mode==='all'||mode===m).map(m=>getRecord(m,'drive'));
+ el('overrevCount').textContent=drives.reduce((n,r)=>n+(r.failures?.overrev||0),0);
+ el('stallCount').textContent=drives.reduce((n,r)=>n+(r.failures?.stall||0),0);
+ el('freeShiftCount').textContent=drives.reduce((n,r)=>n+(r.freeShifts||0),0);
+ el('statsBest').textContent=total.best;el('statsRight').textContent=total.correct;el('statsWrong').textContent=total.missed;
+ const bins=gears.map(gear=>{
+   let missed=0,attempts=0;
+   for(const source of gears){const key=source+'>'+gear;missed+=total.errors[key]||0;attempts+=total.attempts[key]||0}
+   return {gear,missed,attempts};
+ });
+ const max=Math.max(1,...bins.map(b=>b.missed));
+ el('histogram').replaceChildren();
+ for(const {gear,missed,attempts} of bins){
+   const row=create('div','hist-row'),track=create('div','hist-track'),fill=create('div','hist-fill');
+   fill.style.width=(missed/max*100)+'%';track.append(fill);
+   const count=create('span','hist-numbers',missed+' / '+attempts);
+   row.append(create('span','',gear),track,count);row.setAttribute('aria-label',names[gear]+': '+missed+' misses in '+attempts+' attempts');el('histogram').append(row);
+ }
+ const table=el('matrix');table.replaceChildren();
+ const thead=create('thead'),heading=create('tr');heading.append(create('th','','From'));
+ for(const gear of gears){const th=create('th','',gear);th.scope='col';heading.append(th)}
+ thead.append(heading);table.append(thead);
+ const tbody=create('tbody');
+ for(const source of gears){
+   const row=create('tr'),label=create('th','',source);label.scope='row';row.append(label);
+   for(const target of gears){
+     const n=total.errors[source+'>'+target]||0,attempts=total.attempts[source+'>'+target]||0;
+     const cell=create('td',source===target?'na':n?'hit':'',source===target?'—':String(n));
+     cell.title=names[source]+' to '+names[target]+': '+n+' misses in '+attempts+' attempts';row.append(cell);
+   }
+   tbody.append(row);
+ }
+ table.append(tbody);
+ const groups={};
+ for(const [key,count] of Object.entries(total.confusions)){
+   const [from,target,actual]=key.split('>');
+   const label=target+'>'+actual;
+   const group=groups[label]||(groups[label]={target,actual,count:0,sources:{}});
+   group.count+=count;group.sources[from]=(group.sources[from]||0)+count;
+ }
+ const sorted=Object.values(groups).sort((a,b)=>b.count-a.count);
+ el('confusions').replaceChildren();
+ if(!sorted.length)el('confusions').append(create('p','','No incorrect answers recorded yet.'));
+ for(const group of sorted){
+   const row=create('div','confusion-row'),description=create('div');
+   const pair=create('div','',names[group.target]+' → '+(group.actual==='?'?'Unknown':names[group.actual]));
+   const from=create('div','confusion-detail','From '+Object.entries(group.sources).sort((a,b)=>b[1]-a[1]).map(([g,n])=>g+' ('+n+')').join(', '));
+   description.append(pair,from);row.append(description,create('strong','',String(group.count)));el('confusions').append(row);
+ }
+ el('storageInfo').textContent=storageOK?'Statistics are saved on this device.':'Device storage is unavailable. Statistics will reset when you close the app.';
+}
+el('modeFilter').addEventListener('change',renderStats);
+el('difficultyFilter').addEventListener('change',renderStats);
+el('clearStats').addEventListener('click',()=>{
+ if(!confirm('Delete every saved score and mistake on this device?'))return;
+ data={};save();if(session)startGame(session.mode,session.difficulty,false);renderStats();
+});
+// Hill Drive runtime. Rendering and simulation use a single animation loop.
+let lastFrame=0,lastPaint=0,soundEnabled=true,audioBlocked=false,audioPending=false,audioMode='smooth';
+try{soundEnabled=localStorage.getItem('gear-engine-sound')!=='off';audioMode=localStorage.getItem('gear-audio-mode')==='compatible'?'compatible':'smooth'}catch{}
+const audio=el('engineAudio');
+audio.muted=false;audio.volume=.72;audio.preservesPitch=false;audio.webkitPreservesPitch=false;audio.mozPreservesPitch=false;
+let context=null,voice=null,voiceGain=null,voicePending=false,voiceResumePending=false,voiceBroken=false,voicePlaying=false;
+let lastRate=1,lastRateTime=0,lastNativeRateTime=0,nativeBlobURL=null,nativeBlobUsed=false;
+// Load the loop once into memory, avoiding media-range re-fetches at loop boundaries.
+const loopData=fetch('engine-loop-v2.wav').then(response=>{if(!response.ok)throw Error('Audio unavailable');return response.arrayBuffer()}).then(buffer=>{
+ nativeBlobURL=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));
+ return buffer;
+}).catch(()=>null);
+function soundActive(){return !!session?.drive&&screen==='game'&&!session.paused&&session.state!=='ended'&&!document.hidden&&!el('mistakeDialog').open}
+function smoothReady(){return !!voice&&context?.state==='running'&&!voiceBroken}
+function persistAudio(){try{localStorage.setItem('gear-engine-sound',soundEnabled?'on':'off');localStorage.setItem('gear-audio-mode',audioMode)}catch{}}
+function setAudioMode(mode){audioMode=mode;persistAudio()}
+
+
+function renderDriveHUD(){
+ const s=session;if(!s?.drive)return;const d=s.drive;
+ el('speedValue').innerHTML=Math.round(d.v*3.6)+' <span>km/h</span>';
+ el('gearValue').textContent=d.gear;
+ const r=Math.round(d.rpm/50)*50;
+ el('rpmValue').textContent=r;el('rpmMeter').setAttribute('aria-valuenow',Math.min(6500,r));
+ el('rpmFill').style.width=Math.min(100,d.rpm/6500*100)+'%';
+ el('rpmFill').style.background=d.rpm>D.REDLINE?'#ff8282':d.rpm>4400?'#ffc66a':'var(--accent)';
+ const grade=Math.round(d.grade*100);
+ el('gradeValue').textContent=(grade>0?'+':'')+grade+'%';
+ const warning=D.warning(d);
+ const box=el('engineWarning');
+ box.hidden=!warning||s.state==='ended';box.classList.toggle('danger-warning',warning&&warning.type!=='caution');
+ box.textContent=warning?warning.label+(warning.remaining!==undefined?' · '+Math.ceil(warning.remaining)+'s to recover':''):'';
+ el('pauseButton').textContent=s.paused?'Resume':'Pause';el('pauseButton').setAttribute('aria-pressed',String(s.paused));
+ el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?'Engine stopped':'Paused';
+ el('soundButton').textContent=soundEnabled?(audioBlocked&&!smoothReady()?'Enable sound':'Sound on'):'Sound off';el('soundButton').setAttribute('aria-pressed',String(soundEnabled&&(!audioBlocked||smoothReady())));
+ el('audioMode').textContent=audioMode==='smooth'?'Smooth':'Compatible';el('audioMode').setAttribute('aria-label','Audio mode: '+audioMode+'. Tap to switch.');
+ D.render(el('roadCanvas'),d);
+}
+function fadeVoice(on){
+ if(!voiceGain||!context||voicePlaying===on)return;
+ voicePlaying=on;voiceGain.gain.setTargetAtTime(on ? .55 : 0,context.currentTime,.06);
+}
+function nativePlay(explicit=false){
+ if(explicit)audioBlocked=false;
+ if(!soundEnabled||!soundActive()||audioBlocked||audioPending||!audio.paused)return;
+ if(nativeBlobURL&&!nativeBlobUsed){audio.src=nativeBlobURL;nativeBlobUsed=true}
+ audio.muted=false;audio.preservesPitch=false;audio.webkitPreservesPitch=false;
+ if(session?.drive)audio.playbackRate=rateFor(session.drive.rpm);
+ audioPending=true;
+ try{
+   const result=audio.play();
+   if(result&&typeof result.then==='function')result.then(()=>{audioPending=false;if(!soundEnabled||!soundActive()||(audioMode==='smooth'&&smoothReady()))audio.pause()}).catch(()=>{audioPending=false;audioBlocked=true});
+   else audioPending=false;
+ }catch{audioPending=false;audioBlocked=true}
+}
+function rateFor(rpm){return .72+Math.min(1.18,Math.max(0,rpm-800)/4550)}
+function fallback(){
+ voiceBroken=true;fadeVoice(false);
+ setAudioMode('compatible');
+ if(soundEnabled&&soundActive())nativePlay();
+}
+function prepareVoice(){
+ if(!context||voice||voicePending||voiceBroken)return;
+ voicePending=true;
+ loopData.then(buffer=>{
+   if(!buffer)throw Error('Audio not loaded');
+   return context.decodeAudioData(buffer.slice(0));
+ }).then(decoded=>{
+   if(!context||voiceBroken)return;
+   voice=context.createBufferSource();voice.buffer=decoded;voice.loop=true;
+   voice.loopStart=0;voice.loopEnd=decoded.duration;
+   voiceGain=context.createGain();voiceGain.gain.value=0;
+   lastRate=rateFor(session?.drive?.rpm||850);voice.playbackRate.value=lastRate;
+   voice.connect(voiceGain);voiceGain.connect(context.destination);voice.start();
+   if(audioMode==='smooth'&&soundEnabled&&soundActive()&&context.state==='running'){
+     fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false;
+   }
+ }).catch(fallback).finally(()=>{voicePending=false});
+}
+function resumeVoice(explicit){
+ if(!context||voiceBroken||context.state==='running'||voiceResumePending)return;
+ voiceResumePending=true;
+ try{
+  context.resume().then(()=>{voiceResumePending=false;if(context.state==='running'){audioBlocked=false;prepareVoice()}}).catch(()=>{voiceResumePending=false;if(explicit)fallback()});
+ }catch{voiceResumePending=false;fallback()}
+}
+function playEngine(explicit=false){
+ if(explicit)audioBlocked=false;
+ if(!soundEnabled||!soundActive())return;
+ if(audioMode==='compatible'){nativePlay(explicit);return}
+ if(!context&&!voiceBroken&&explicit){
+   // Establish a playback audio session from a genuine user gesture.
+   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+   const AC=window.AudioContext||window.webkitAudioContext;
+   if(!AC){fallback();nativePlay(explicit);return}
+   try{context=new AC();context.addEventListener?.('statechange',()=>{
+     if(context.state==='running'){prepareVoice();if(smoothReady()&&soundEnabled&&soundActive()&&audioMode==='smooth'){fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false}}
+   })}catch{fallback();nativePlay(explicit);return}
+ }
+ if(voiceBroken){nativePlay(explicit);return}
+ if(context){resumeVoice(explicit);prepareVoice()}
+ // Native playback is a bridge while the loop decodes, or if Web Audio
+ // is interrupted. Once the smooth loop runs, the bridge stops.
+ if(smoothReady()){fadeVoice(true);if(!audio.paused)audio.pause();audioBlocked=false}
+ else nativePlay(explicit);
+}
+function silenceAudio(){fadeVoice(false);if(!audio.paused)audio.pause()}
+audio.addEventListener('error',()=>{if(!smoothReady())audioBlocked=true});
+el('soundButton').addEventListener('click',()=>{
+ if(audioBlocked&&!smoothReady()){soundEnabled=true;playEngine(true)}
+ else if(soundEnabled){soundEnabled=false;silenceAudio()}
+ else{soundEnabled=true;playEngine(true)}
+ persistAudio();renderDriveHUD();
+});
+el('audioMode').addEventListener('click',()=>{
+ if(audioMode==='smooth'){
+   setAudioMode('compatible');fadeVoice(false);if(soundEnabled)nativePlay(true);
+ }else{
+   voiceBroken=false;setAudioMode('smooth');if(soundEnabled)playEngine(true);
+ }
+ renderDriveHUD();
+});
+el('pauseButton').addEventListener('click',()=>{
+ if(!session?.drive||session.state==='ended')return;
+ stopDrag();session.paused=!session.paused;
+ if(!session.paused&&soundEnabled)playEngine(true);else silenceAudio();
+ renderGame();
+});
+function updateAudio(active,d){
+ if(!active||!soundEnabled){silenceAudio();return}
+ const rate=rateFor(d.rpm),now=performance.now();
+ if(audioMode==='smooth'&&smoothReady()){
+   fadeVoice(true);if(!audio.paused)audio.pause();
+   // AudioParam glides pitch continuously. The source is never restarted
+   // or seeked as the revs change.
+   if(now-lastRateTime>70&&Math.abs(rate-lastRate)>.012){
+     voice.playbackRate.setTargetAtTime(rate,context.currentTime,.11);
+     lastRate=rate;lastRateTime=now;
+   }
+ }else{
+   fadeVoice(false);
+   if(audio.paused&&!audioBlocked)playEngine();
+   // The compatibility path avoids the rapid rate changes that can
+   // interrupt native mobile media playback.
+   if(now-lastNativeRateTime>1400&&Math.abs(audio.playbackRate-rate)>.19&&!audio.paused){
+     audio.playbackRate=rate;lastNativeRateTime=now;
+   }
+ }
+}
+function engineFailure(s){
+ cancelTimer();stopDrag();
+ const r=getRecord(s.mode,s.difficulty);r.failures=r.failures||{overrev:0,stall:0};r.failures[s.drive.failure]=(r.failures[s.drive.failure]||0)+1;save();
+ s.state='ended';s.actual=null;s.feedback=s.drive.failure==='stall'?'The RPM stayed too low for too long. Try shifting down sooner.':'The RPM stayed in the red zone too long. Try shifting up sooner.';s.feedbackType='bad';renderGame();
+}
+function frame(now){
+ const dt=lastFrame?Math.min(.05,(now-lastFrame)/1000):0;lastFrame=now;
+ const s=session,active=!!s?.drive&&screen==='game'&&!s.paused&&s.state!=='ended'&&!document.hidden&&!el('mistakeDialog').open;
+ if(active){
+  D.tick(s.drive,dt);
+  if(s.drive.failure)engineFailure(s);
+  else if(s.state==='playing'&&!drag){
+   const r=D.recommendation(s.drive);
+   // Retain a pending instruction while the learner reads it, except if
+   // an urgent RPM warning now demands a different recovery gear.
+   const urgent=s.drive.overrev>0||s.drive.stall>0;
+   if(r&&(!s.target||urgent&&s.target!==r.gear)){s.target=r.gear;s.reason=r.reason;s.feedback='';s.feedbackType='';renderGame()}
+  }
+ }
+ if(s?.drive&&screen==='game'&&now-lastPaint>36){lastPaint=now;renderDriveHUD()}
+ if(now-lastPaint<45||!active)updateAudio(active,s?.drive);
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+updateHome();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();

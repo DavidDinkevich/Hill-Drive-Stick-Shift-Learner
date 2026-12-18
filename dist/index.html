@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<title>Gear Shift Trainer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+<section id="home" class="screen">
+<header class="top"><div class="brand"><span class="brand-icon" aria-hidden="true">H</span><div>Gear Shift <span>Trainer</span></div></div><button class="quiet" id="homeStats">Statistics</button></header>
+<div class="intro"><h1>Master the<br>gear pattern.</h1><p>Choose your practice style.</p></div>
+<div class="mode-select"><h2>Practice type</h2><div class="segmented" id="difficultySelect"><button data-difficulty="any" aria-pressed="true">Any gear</button><button data-difficulty="drive" aria-pressed="false">Hill drive</button></div><p id="difficultyHint">Any of the other six positions can be next.</p></div>
+<div class="mode-cards">
+<button class="mode-card" data-mode="teacher"><div class="mode-icon">👥</div><div class="mode-copy"><h2>Teacher</h2><p>Call out the gear and mark each answer.</p><span class="best-mini" id="homeTeacherBest">Best: 0</span></div><span class="chevron">›</span></button>
+<button class="mode-card" data-mode="student"><div class="mode-icon">✋</div><div class="mode-copy"><h2>Student</h2><p>Drag the shifter through the H-pattern.</p><span class="best-mini" id="homeStudentBest">Best: 0</span></div><span class="chevron">›</span></button>
+</div>
+<footer>Practice only while parked, with the engine off.</footer>
+</section>
+<section id="game" class="screen" hidden>
+<header class="top"><button class="quiet" id="menu">Modes</button><div class="game-mode" id="gameMode">Student · Any gear</div><button class="quiet" id="gameStats">Stats</button></header>
+<div class="scoreboard"><div><span>Current streak</span><strong id="streak">0</strong></div><div class="score-divider"></div><div><span>Best streak</span><strong id="best">0</strong></div><button class="quiet" id="restart">Restart</button></div>
+<section class="drive-scene" id="driveScene" hidden aria-label="Hill driving simulator">
+<div class="scene-picture"><canvas id="roadCanvas" aria-label="A car moving across green hills"></canvas><div class="scene-tools"><button id="soundButton" type="button" aria-pressed="false">Sound off</button><button id="audioMode" type="button" aria-label="Change engine audio mode" title="Switch between smooth and compatible sound">Smooth</button><button id="pauseButton" type="button" aria-pressed="false">Pause</button></div><div class="scene-overlay" id="sceneOverlay" hidden>Paused</div></div>
+<div class="drive-hud">
+<div class="hud-stat"><small>Speed</small><strong id="speedValue">0 <span>km/h</span></strong></div>
+<div class="hud-stat"><small>Gear</small><strong id="gearValue">N</strong></div>
+<div class="hud-stat hud-rpm"><small>RPM <b id="rpmValue">850</b></small><div class="rpm-meter" role="meter" id="rpmMeter" aria-label="Engine RPM" aria-valuemin="0" aria-valuemax="6500" aria-valuenow="850"><div id="rpmFill"></div><div class="red-zone"></div></div></div>
+<div class="hud-stat hud-grade"><small>Hill</small><strong id="gradeValue">0%</strong></div>
+</div>
+<div class="engine-warning" id="engineWarning" hidden></div>
+</section>
+<div id="prompt" class="prompt" aria-live="polite"><div class="eyebrow" id="promptLabel">Shift to</div><h1 id="target">3rd gear</h1><div id="feedback" class="feedback">Drag from the current position.</div></div>
+<div class="pattern-card" id="patternCard">
+<svg id="pattern" viewBox="0 0 360 300" role="img" aria-label="Manual transmission gear gate">
+<title>Five-speed H-pattern with a neutral position in the center</title>
+<path class="gate-shadow" d="M64 50 V250 M180 50 V250 M296 50 V250 M64 150 H296"/>
+<path class="gate" d="M64 50 V250 M180 50 V250 M296 50 V250 M64 150 H296"/>
+<g id="gearNodes"></g>
+<g id="knob" aria-hidden="true">
+<circle class="knob-shadow" r="25"/><circle class="knob-ring" r="20"/><circle class="knob-core" r="12"/>
+</g>
+</svg>
+<div id="patternHint">Drag the shifter along the lines.</div>
+</div>
+<div id="teacherControls" class="controls" hidden><button id="wrong" class="danger">Wrong</button><button id="correct" class="primary">Correct · Next</button></div>
+<div id="studentControls" class="student-controls" hidden><p>A correct gear locks in automatically.</p></div>
+<div id="endedControls" class="controls" hidden><button id="results" class="secondary">Statistics</button><button id="retry" class="primary">Try again</button></div>
+<footer>Practice only while parked, with the engine off.</footer>
+</section>
+<section id="stats" class="screen" hidden>
+<header class="top"><button class="quiet" id="statsBack">Back</button><h1 class="small-title">Statistics</h1><span class="spacer"></span></header>
+<div class="filter-row"><label>Mode<select id="modeFilter"><option value="all">All modes</option><option value="teacher">Teacher</option><option value="student">Student</option></select></label><label>Practice<select id="difficultyFilter"><option value="any">Any gear</option><option value="drive">Hill drive</option><option value="realistic">Classic (old)</option><option value="all">All practice</option></select></label></div>
+<div class="stats-summary"><div><span>Best streak</span><strong id="statsBest">0</strong></div><div><span>Correct</span><strong id="statsRight">0</strong></div><div><span>Missed</span><strong id="statsWrong">0</strong></div></div>
+<section class="stats-card" id="driveStats" hidden><h2>Hill drive outcomes</h2><div class="drive-stats-grid"><div><span>Over-revs</span><strong id="overrevCount">0</strong></div><div><span>Stalls</span><strong id="stallCount">0</strong></div><div><span>Free shifts</span><strong id="freeShiftCount">0</strong></div></div></section>
+<section class="stats-card"><h2>Misses by target gear</h2><p>How often each requested gear was missed.</p><div id="histogram"></div></section>
+<section class="stats-card"><h2>Incorrect transitions</h2><p>Rows: starting gear. Columns: requested gear. Counts of failed shifts.</p><div class="matrix-wrap"><table id="matrix"></table></div></section>
+<section class="stats-card"><h2>Gear confusions</h2><p>Requested gear and the gear actually selected.</p><div id="confusions"></div></section>
+<p id="storageInfo" class="muted">Statistics are saved on this device.</p>
+<button id="clearStats" class="quiet clear">Reset all statistics</button>
+</section>
+</main>
+<dialog id="mistakeDialog">
+<div class="dialog-body"><h2>Which gear did she select?</h2><p id="mistakeContext"></p><div class="answer-grid" id="mistakeChoices"></div><button id="unknown" class="secondary full">Not sure — record miss only</button><button id="cancelMistake" class="quiet full">Cancel</button></div>
+</dialog>
+<audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
+<script src="engine.js"></script>
+<script src="drive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
