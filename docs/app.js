@@ -510,9 +510,11 @@ function renderDriveHUD(drawScene=true){
  const box=el('engineWarning');
  box.hidden=!warning||s.state==='ended';el('driveFeedbackSlot').hidden=!box.hidden;box.classList.toggle('danger-warning',warning&&warning.type!=='caution');
  box.textContent=warning?warning.label+(warning.remaining!==undefined?' · −1 ♥ in '+Math.ceil(warning.remaining)+'s':''):'';
- el('pauseButton').textContent=s.paused?'Resume':'Pause';el('pauseButton').setAttribute('aria-pressed',String(s.paused));
+ const pauseButton=el('pauseButton'),pauseLabel=s.paused?'Resume':'Pause';
+ pauseButton.setAttribute('aria-label',pauseLabel);pauseButton.title=pauseLabel;pauseButton.setAttribute('aria-pressed',String(s.paused));
  el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?'Game over':'Paused';
- el('soundButton').textContent=soundEnabled?(audioBlocked&&!smoothReady()?'Enable sound':'Sound on'):'Sound off';el('soundButton').setAttribute('aria-pressed',String(soundEnabled&&(!audioBlocked||smoothReady())));
+ const soundButton=el('soundButton'),soundLabel=soundEnabled?(audioBlocked&&!smoothReady()?'Enable sound':'Sound on'):'Sound off';
+ soundButton.setAttribute('aria-label',soundLabel);soundButton.title=soundLabel;soundButton.setAttribute('aria-pressed',String(soundEnabled&&(!audioBlocked||smoothReady())));
  if(drawScene)D.render(el('roadCanvas'),d);
 }
 function fadeVoice(on){

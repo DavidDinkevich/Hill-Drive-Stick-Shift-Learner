@@ -51,7 +51,10 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 .scene-picture{position:relative;overflow:hidden;background:#a3d5e7}
 #roadCanvas{display:block;width:100%;height:clamp(145px,26.5dvh,250px)}
 .scene-tools{position:absolute;top:8px;right:8px;display:flex;gap:5px}
-.scene-tools button{background:#10212bcc;color:white;border:1px solid #ffffff38;border-radius:9px;padding:7px 9px;min-height:31px;font-size:12px;font-weight:750}
+.scene-tools button{background:#10212bcc;color:white;border:1px solid #ffffff38;border-radius:10px;width:40px;height:40px;padding:0;display:grid;place-items:center}
+.scene-tools svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.scene-tools .pause-icon,.scene-tools .play-icon{fill:currentColor;stroke:none}
+#soundButton[aria-pressed=false] .speaker-on,#soundButton[aria-pressed=true] .speaker-off,#pauseButton[aria-pressed=false] .play-icon,#pauseButton[aria-pressed=true] .pause-icon{display:none}
 .shift-reaction{position:absolute;right:9px;bottom:9px;z-index:1;pointer-events:none;padding:6px 10px;border-radius:10px;border:1px solid #ffffff40;background:#152731e8;color:#edf4f2;font-size:clamp(12px,3.3vw,14px);line-height:1.1;font-weight:800;white-space:nowrap;box-shadow:0 2px 9px #14291d30;opacity:0}
 .shift-reaction.good{background:#153c2ce8;color:#b9f8a6;border-color:#9de98c8c}
 .shift-reaction.late,.shift-reaction.early{background:#49351fe8;color:#ffe2a0;border-color:#f5c3679c}
@@ -91,10 +94,10 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 .instrument{display:flex;justify-content:center;min-width:0}.dial{display:block;width:min(100%,146px);height:auto;max-height:106px;overflow:visible}
 .dial-arc{fill:none;stroke-width:5;stroke-linecap:butt}.dial-tick{fill:none;stroke:#8798a4;stroke-width:1}.dial-tick.major{stroke:#e3edf4;stroke-width:1.4}
 .dial text{text-anchor:middle;fill:#dce5ec;font-family:inherit;font-weight:750}.dial-tick-label{font-size:8px;dominant-baseline:central}.dial-value{font-size:17px;fill:#f6f8fb!important;font-variant-numeric:tabular-nums}.dial-unit{font-size:8px;fill:#afbdc6!important;font-weight:650}.dial-needle{stroke:#fff3d6;stroke-width:2.3;stroke-linecap:round}.dial-pivot{fill:#f1f5f7;stroke:#17222c;stroke-width:1}
-.hearts{position:absolute;top:8px;left:8px;z-index:2;width:min(51%,188px);display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px;padding:6px 5px;background:#10212bcc;border:1px solid #ffffff38;border-radius:9px;pointer-events:none}
-.heart{width:100%;height:auto;display:block;fill:#f76170;stroke:#ffdce0;stroke-width:.8;filter:drop-shadow(0 1px 1px #0009)}.heart.empty{fill:#4b424c;stroke:#786d7e;filter:none}
-.hearts.damaged{animation:heart-damage .4s ease-out}@keyframes heart-damage{0%,30%{background:#9d3444;transform:scale(1.04)}100%{background:#10212bcc;transform:scale(1)}}
-@media(max-width:355px){.hearts{width:46%;gap:1px;padding:6px 3px}.drive-hud{padding-inline:7px}}
+.hearts{position:absolute;top:8px;left:8px;z-index:2;width:min(51%,188px);display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;padding:2px 1px;pointer-events:none}
+.heart{width:100%;height:auto;display:block;fill:#f76170;stroke:#672333;stroke-width:1.4;filter:drop-shadow(0 1px 1px #0008)}.heart.empty{fill:#4b424c;stroke:#29232b;filter:none}
+.hearts.damaged{animation:heart-damage .4s ease-out}@keyframes heart-damage{0%,30%{transform:scale(1.06);filter:brightness(1.25)}100%{transform:scale(1);filter:none}}
+@media(max-width:355px){.hearts{width:49%;gap:2px;padding:2px 1px}.drive-hud{padding-inline:7px}}
 @media(max-height:750px){.drive-hud{padding:1px 8px 3px}.dial{max-height:91px}#roadCanvas{height:clamp(118px,23.6dvh,177px)}}
 @media(prefers-reduced-motion:reduce){.hearts.damaged{animation:none}}
 
