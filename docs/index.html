@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <main id="app">
@@ -21,7 +21,7 @@
 <button class="mode-card" data-mode="teacher"><div class="mode-icon">👥</div><div class="mode-copy"><h2>Teacher</h2><p>Call out the gear and mark each answer.</p><span class="best-mini" id="homeTeacherBest">Best: 0</span></div><span class="chevron">›</span></button>
 <button class="mode-card" data-mode="student"><div class="mode-icon">✋</div><div class="mode-copy"><h2>Student</h2><p>Drag the shifter through the H-pattern.</p><span class="best-mini" id="homeStudentBest">Best: 0</span></div><span class="chevron">›</span></button>
 </div>
-<footer>Practice only while parked, with the engine off.</footer>
+
 </section>
 <section id="game" class="screen" hidden>
 <header class="top"><button class="quiet" id="menu">Modes</button><div class="game-mode" id="gameMode">Student · Any gear</div><button class="quiet" id="gameStats">Stats</button></header>
@@ -52,7 +52,7 @@
 <div id="teacherControls" class="controls" hidden><button id="wrong" class="danger">Wrong</button><button id="correct" class="primary">Correct · Next</button></div>
 <div id="studentControls" class="student-controls" hidden><p>A correct gear locks in automatically.</p></div>
 <div id="endedControls" class="controls" hidden><button id="results" class="secondary">Statistics</button><button id="retry" class="primary">Try again</button></div>
-<footer>Practice only while parked, with the engine off.</footer>
+
 </section>
 <section id="stats" class="screen" hidden>
 <header class="top"><button class="quiet" id="statsBack">Back</button><h1 class="small-title">Statistics</h1><span class="spacer"></span></header>
@@ -70,8 +70,8 @@
 <div class="dialog-body"><h2>Which gear did she select?</h2><p id="mistakeContext"></p><div class="answer-grid" id="mistakeChoices"></div><button id="unknown" class="secondary full">Not sure — record miss only</button><button id="cancelMistake" class="quiet full">Cancel</button></div>
 </dialog>
 <audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
-<script src="engine.js?v=11"></script>
-<script src="drive.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="engine.js?v=12"></script>
+<script src="drive.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
