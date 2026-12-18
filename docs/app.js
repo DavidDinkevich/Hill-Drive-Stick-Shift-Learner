@@ -2,20 +2,24 @@
 'use strict';
 const E=window.GearEngine, D=window.HillDrive, {gears,positions,names}=E;
 const el=id=>document.getElementById(id), SVG='http://www.w3.org/2000/svg', STORE='gear-trainer-stats-v2';
-const modes=['teacher','student'], difficulties=['any','adaptive','drive','realistic'];
-let storageOK=true, data={}, difficulty='adaptive', session=null, screen='home', returnScreen='home', timer=null, reactionTimer=null, drag=null;
+const modes=['student','teacher'], difficulties=['any','drive','realistic'];
+let storageOK=true, data={}, difficulty='any', session=null, screen='home', returnScreen='home', timer=null, reactionTimer=null, drag=null;
 const makeKey=(mode,diff)=>mode+':'+diff;
 try {
- const parsed=JSON.parse(localStorage.getItem(STORE)||'{}');
+ const original=JSON.parse(localStorage.getItem(STORE)||'{}');
+ const parsed=E.migrateMemoryPractice(original);
+ // Save the merged record once, making migration idempotent on reload.
+ const migrated=modes.some(m=>Object.prototype.hasOwnProperty.call(original,m+':adaptive'));
  for(const mode of modes) for(const diff of difficulties){
   const key=makeKey(mode,diff), value=parsed[key];
   if(value&&typeof value==='object')data[key]={...E.emptyRecord(),...value};
  }
+ if(migrated)localStorage.setItem(STORE,JSON.stringify(parsed));
 } catch {storageOK=false}
 function getRecord(mode,diff){const key=makeKey(mode,diff);return data[key]|| (data[key]=E.emptyRecord())}
 function save(){try{localStorage.setItem(STORE,JSON.stringify(data));storageOK=true}catch{storageOK=false}}
 function titleCase(s){return s[0].toUpperCase()+s.slice(1)}
-const difficultyNames={any:'Any gear',adaptive:'Adaptive',drive:'Hill drive',realistic:'Classic (old)'};
+const difficultyNames={any:'Learn Gears',drive:'Hill Drive',realistic:'Classic (old)'};
 // A visit spans retries and mode switches, but it is never serialized.
 // Reloading (or returning after 30 minutes without an answer) starts fresh.
 const visitId=()=>window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -27,7 +31,7 @@ function beginActivity(){
 }
 function modelFor(mode){return models[mode]||(models[mode]=E.createAdaptiveModel())}
 function nextPracticeGear(mode,diff,source,previous){
- return diff==='adaptive'?E.nextAdaptiveGear(source,modelFor(mode)):E.nextGear(source,diff,previous);
+ return diff==='any'?E.nextAdaptiveGear(source,modelFor(mode)):E.nextGear(source,diff,previous);
 }
 function logEvent(record,event){E.appendHistory(record,practiceVisit,event)}
 
@@ -39,11 +43,15 @@ function setScreen(name){
 }
 function updateHome(){
  document.querySelectorAll('[data-difficulty]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.difficulty===difficulty)));
- el('difficultyHint').textContent=difficulty==='any'?'Any different gear, reverse or neutral can come next.':difficulty==='adaptive'?'Focuses on this session’s difficult gears while still mixing in random practice.':'Drive over hills with automatic throttle, guided shifts, and a forgiving RPM and stall challenge.';
- for(const mode of modes)el('home'+titleCase(mode)+'Best').textContent='Best: '+getRecord(mode,difficulty).best;
+ const driving=difficulty==='drive';
+ el('difficultyHint').textContent=driving?'Drive over hills with automatic throttle and guided shifts.':'Practice all gear positions, with extra attention to the gears you miss.';
+ el('memoryModes').hidden=driving;el('driveMode').hidden=!driving;
+ for(const mode of modes)el('home'+titleCase(mode)+'Best').textContent='Best: '+getRecord(mode,'any').best;
+ el('homeDriveBest').textContent='Best: '+getRecord('student','drive').best;
 }
 document.querySelectorAll('[data-difficulty]').forEach(b=>b.addEventListener('click',()=>{difficulty=b.dataset.difficulty;updateHome()}));
-document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>startGame(b.dataset.mode,difficulty)));
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>startGame(b.dataset.mode,'any')));
+el('playDrive').addEventListener('click',()=>startGame('student','drive'));
 const nodes={};
 for(const gear of gears){
  const p=positions[gear], group=document.createElementNS(SVG,'g'), circle=document.createElementNS(SVG,'circle'), label=document.createElementNS(SVG,'text');
@@ -81,9 +89,13 @@ function setDrivePrompt(s,r){
  s.reason=r?.reason||'Keep driving. Watch the RPM and the road.';
 }
 function startGame(mode,diff,show=true){
+ if(diff==='drive')mode='student';
+ // Keep the optional label aid during retries, but reset when entering a
+ // fresh practice from the menu or opening the app.
+ const labelsVisible=diff==='any'&&mode==='student'&&session?.mode===mode&&session?.difficulty===diff&&!!session.labelsVisible;
  cancelTimer();stopDrag();clearShiftReaction();silenceAudio();beginActivity();
  if(el('mistakeDialog').open)el('mistakeDialog').close();
- session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':nextPracticeGear(mode,diff,'N',null),streak:0,state:'playing',actual:null,feedback:'',paused:false};
+ session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':nextPracticeGear(mode,diff,'N',null),streak:0,state:'playing',actual:null,feedback:'',paused:false,labelsVisible};
  if(diff==='drive'){session.drive=D.create();setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
  if(show)setScreen('game');
  renderGame();
@@ -97,8 +109,13 @@ function feedback(message,type=''){
 function renderGame(){
  if(!session)return;
  const s=session, teacher=s.mode==='teacher', ended=s.state==='ended', good=s.state==='success', mistake=s.state==='mistake', driving=!!s.drive;
+ const canToggleLabels=!teacher&&s.difficulty==='any'&&!ended;
+ const toggle=el('labelsToggle');
+ toggle.hidden=!canToggleLabels;toggle.setAttribute('aria-pressed',String(!!s.labelsVisible));
+ toggle.setAttribute('aria-label',s.labelsVisible?'Hide gear labels':'Show gear labels');
+ toggle.title=s.labelsVisible?'Hide gear labels':'Show gear labels';
  el('game').classList.toggle('driving',driving);el('driveScene').hidden=!driving;
- el('gameMode').textContent=titleCase(s.mode)+' · '+difficultyNames[s.difficulty];
+ el('gameMode').textContent=driving?'Hill Drive':titleCase(s.mode)+' · '+difficultyNames[s.difficulty];
  el('streak').textContent=s.streak;el('best').textContent=getRecord(s.mode,s.difficulty).best;
  el('promptLabel').textContent=ended?(driving?'Engine stopped':'Streak ended'):s.paused?'Paused':mistake?'Incorrect shift':s.target?(teacher?'Call out':'Shift to'):'Hold gear';
  el('target').textContent=ended&&driving?(s.drive.failure==='stall'?'Stalled':'Over-rev'):s.target?names[s.target]:names[s.source];
@@ -110,7 +127,7 @@ function renderGame(){
    group.classList.toggle('success',good&&gear===s.target);
    group.classList.toggle('error',(ended||mistake)&&gear===s.actual);
    group.classList.toggle('expected',(ended&&!driving||mistake)&&gear===s.target);
-   label.style.display=(teacher||ended&&!driving)?'':'none';
+   label.style.display=(teacher||ended&&!driving||canToggleLabels&&s.labelsVisible)?'':'none';
  }
  el('knob').style.display=teacher?'none':'';
  el('knob').classList.toggle('correct',good);
@@ -177,7 +194,7 @@ function answer(actual){
  const correct=actual===s.target;
  if(correct)s.streak++;
  const time=beginActivity();
- if(s.difficulty==='adaptive')E.updateAdaptiveModel(modelFor(s.mode),s.target,correct);
+ if(s.difficulty==='any')E.updateAdaptiveModel(modelFor(s.mode),s.target,correct);
  E.recordPracticeAnswer(getRecord(s.mode,s.difficulty),practiceVisit,s.source,s.target,actual,correct,s.streak,time);
  save();
  s.actual=actual;
@@ -190,6 +207,10 @@ function answer(actual){
    renderGame();
  }
 }
+el('labelsToggle').addEventListener('click',()=>{
+ if(!session||session.difficulty!=='any'||session.mode!=='student'||session.state==='ended')return;
+ session.labelsVisible=!session.labelsVisible;renderGame();
+});
 el('correct').addEventListener('click',()=>answer(session?.target));
 el('wrong').addEventListener('click',()=>{
  if(session?.state!=='playing'||!session.target||session.paused)return;
@@ -313,7 +334,7 @@ function renderHistory(entries,period,legacy){
  for(const {mode,diff,event} of entries.slice(0,historyLimit)){
   const [time,kind,from,target,actual,correct]=event;
   const row=create('div','history-row'),body=create('div'),meta=create('div','confusion-detail',
-   momentLabel(time)+' · '+titleCase(mode)+' · '+difficultyNames[diff]);
+   momentLabel(time)+' · '+(diff==='drive'?'Hill Drive'+(mode==='teacher'?' (legacy teacher)':''):titleCase(mode)+' · '+difficultyNames[diff]));
   let description,status;
   if(kind==='answer'){description=from+' → '+target;status=correct?'✓ Correct':'× '+(actual==='?'?'Missed':'Selected '+actual);}
   else if(kind==='failure'){description='Engine '+(actual==='stall'?'stalled':'over-rev');status='Stopped'}

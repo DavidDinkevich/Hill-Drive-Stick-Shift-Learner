@@ -103,3 +103,31 @@ test('dated history retains every answer and reconstructs session-specific histo
   assert.deepEqual(restored,record);
   assert.ok(!JSON.stringify(record).includes('scores'),'EMA is not persisted with statistics');
 });
+
+test('Learn Gears migration combines the former practices exactly once and preserves visits',()=>{
+  const any=engine.emptyRecord(),adaptive=engine.emptyRecord(),teacher=engine.emptyRecord(),drive=engine.emptyRecord();
+  // Legacy totals from before timestamped history.
+  engine.recordAnswer(any,'N','1','1',true,9);
+  engine.recordPracticeAnswer(any,'visit-1','N','4','3',false,0,100);
+  engine.recordPracticeAnswer(adaptive,'visit-1','N','4','4',true,2,200);
+  engine.recordPracticeAnswer(any,'visit-1','4','5','5',true,1,300);
+  engine.recordPracticeAnswer(adaptive,'visit-2','N','4','3',false,0,500);
+  engine.recordPracticeAnswer(teacher,'visit-3','N','3','3',true,3,600);
+  engine.recordPracticeAnswer(drive,'visit-4','N','1','1',true,4,700);
+  const input={'student:any':any,'student:adaptive':adaptive,'teacher:adaptive':teacher,'teacher:drive':drive};
+  const output=engine.migrateMemoryPractice(input);
+  assert.ok(!('student:adaptive' in output)&&!('teacher:adaptive' in output));
+  assert.equal(output['student:any'].best,9);
+  assert.equal(output['student:any'].correct,3);
+  assert.equal(output['student:any'].missed,2);
+  assert.equal(output['student:any'].attempts['N>4'],3);
+  assert.equal(output['student:any'].errors['N>4'],2);
+  assert.equal(output['student:any'].confusions['N>4>3'],2);
+  assert.equal(output['student:any'].history.length,2);
+  assert.deepEqual(output['student:any'].history[0].events.map(e=>e[0]),[100,200,300]);
+  assert.equal(output['student:any'].history[0].lastAt,300);
+  assert.deepEqual(output['teacher:any'],teacher);
+  assert.deepEqual(output['teacher:drive'],drive,'legacy teacher Hill Drive history is retained');
+  assert.deepEqual(engine.migrateMemoryPractice(JSON.parse(JSON.stringify(output))),output,'reload must not double-count');
+  assert.equal(input['student:any'].correct,2,'migration does not mutate original records');
+});

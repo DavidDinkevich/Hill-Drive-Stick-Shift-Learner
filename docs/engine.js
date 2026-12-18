@@ -118,6 +118,34 @@
    }
    return total;
  }
- const api={gears,positions,names,realistic,nextGear,ADAPTIVE,createAdaptiveModel,updateAdaptiveModel,adaptiveDistribution,nextAdaptiveGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,recordPracticeAnswer,appendHistory,recordFromEvents,aggregate};
+ // v14 briefly stored Adaptive and Any gear as separate practices. Merge
+ // their counts and dated events without reconstructing or double-counting
+ // lifetime totals. A visit may contain moves from both former practices.
+ function migrateMemoryPractice(data){
+   const result={...data};
+   for(const mode of ['teacher','student']){
+     const oldKey=mode+':adaptive',key=mode+':any';
+     if(!Object.prototype.hasOwnProperty.call(result,oldKey))continue;
+     const records=[result[key],result[oldKey]].filter(r=>r&&typeof r==='object').map(r=>({...emptyRecord(),...r}));
+     const merged=aggregate(records),visits=new Map();
+     for(const record of records){
+       for(const visit of record.history||[]){
+         const current=visits.get(visit.id)||{id:visit.id,startedAt:visit.startedAt,events:[]};
+         current.startedAt=Math.min(current.startedAt,visit.startedAt);
+         for(const event of visit.events||[])current.events.push(event);
+         visits.set(visit.id,current);
+       }
+     }
+     merged.history=[...visits.values()].map(visit=>{
+       visit.events.sort((a,b)=>a[0]-b[0]);
+       visit.lastAt=visit.events.at(-1)?.[0]??visit.startedAt;
+       return visit;
+     }).sort((a,b)=>a.startedAt-b.startedAt);
+     result[key]=merged;
+     delete result[oldKey];
+   }
+   return result;
+ }
+ const api={gears,positions,names,realistic,nextGear,ADAPTIVE,createAdaptiveModel,updateAdaptiveModel,adaptiveDistribution,nextAdaptiveGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,recordPracticeAnswer,appendHistory,recordFromEvents,aggregate,migrateMemoryPractice};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.GearEngine=api;
 })(typeof window!=='undefined'?window:globalThis);
