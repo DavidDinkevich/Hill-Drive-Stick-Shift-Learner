@@ -306,7 +306,7 @@ function persistAudio(){try{localStorage.setItem('gear-engine-sound',soundEnable
 function setAudioMode(mode){audioMode=mode;persistAudio()}
 
 
-function renderDriveHUD(){
+function renderDriveHUD(drawScene=true){
  const s=session;if(!s?.drive)return;const d=s.drive;
  el('speedValue').innerHTML=Math.round(d.v*3.6)+' <span>km/h</span>';
  el('gearValue').textContent=d.gear;
@@ -324,7 +324,7 @@ function renderDriveHUD(){
  el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?'Engine stopped':'Paused';
  el('soundButton').textContent=soundEnabled?(audioBlocked&&!smoothReady()?'Enable sound':'Sound on'):'Sound off';el('soundButton').setAttribute('aria-pressed',String(soundEnabled&&(!audioBlocked||smoothReady())));
  el('audioMode').textContent=audioMode==='smooth'?'Smooth':'Compatible';el('audioMode').setAttribute('aria-label','Audio mode: '+audioMode+'. Tap to switch.');
- D.render(el('roadCanvas'),d);
+ if(drawScene)D.render(el('roadCanvas'),d);
 }
 function fadeVoice(on){
  if(!voiceGain||!context||voicePlaying===on)return;
@@ -456,7 +456,10 @@ function frame(now){
    if(r&&(!s.target||urgent&&s.target!==r.gear)){s.target=r.gear;s.reason=r.reason;s.feedback='';s.feedbackType='';renderGame()}
   }
  }
- if(s?.drive&&screen==='game'&&now-lastPaint>36){lastPaint=now;renderDriveHUD()}
+ if(s?.drive&&screen==='game'){
+  if(active)D.render(el('roadCanvas'),s.drive);
+  if(now-lastPaint>36){lastPaint=now;renderDriveHUD(!active)}
+ }
  if(now-lastPaint<45||!active)updateAudio(active,s?.drive);
  requestAnimationFrame(frame);
 }
