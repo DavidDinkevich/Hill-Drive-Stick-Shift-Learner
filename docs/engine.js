@@ -88,7 +88,7 @@
  }
  // Compact tuples keep the full chronological history affordable in localStorage.
  // [timestamp, kind, starting gear, requested gear, actual gear, correct, streak]
- // kind: 'answer', 'free', 'rejected', or 'failure'.
+ // kind: 'answer', 'free', 'rejected', 'stall', or 'failure'.
  function appendHistory(record,id,event){
    if(!Array.isArray(record.history))record.history=[];
    let visit=record.history.at(-1);
@@ -105,7 +105,7 @@
    for(const [,kind,source,target,actual,correct,streak] of events){
      if(kind==='answer')recordAnswer(record,source,target,actual,!!correct,streak);
      else if(kind==='free')record.freeShifts=(record.freeShifts||0)+1;
-     else if(kind==='failure'){record.failures=record.failures||{stall:0,overrev:0};record.failures[actual]=(record.failures[actual]||0)+1;}
+     else if(kind==='failure'||kind==='stall'){record.failures=record.failures||{stall:0,overrev:0};record.failures[actual]=(record.failures[actual]||0)+1;}
    }
    return record;
  }
