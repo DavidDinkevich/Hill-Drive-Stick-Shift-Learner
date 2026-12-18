@@ -71,10 +71,10 @@ function forces(gear,v,grade){
 }
 function acceleration(gear,v,grade){return forces(gear,v,grade).accel}
 function create(seed=(Math.random()*0xffffffff)>>>0){
- return {terrain:makeTerrain(seed),x:0,v:0,gear:'N',rpm:850,grade:0,accel:0,time:0,sinceShift:0,struggleTime:0,struggleStartV:0,impact:null,overrev:0,stall:0,launchBog:null,stalled:false,stallEvents:0,hearts:MAX_HEARTS,redExposure:0,damageSerial:0,lastDamageCause:null,failure:null,failureCause:null};
+ return {terrain:makeTerrain(seed),x:0,v:0,gear:'N',rpm:850,grade:0,accel:0,time:0,sinceShift:0,struggleTime:0,struggleStartV:0,impact:null,overrev:0,stall:0,launchBog:null,stalled:false,stallEvents:0,hearts:MAX_HEARTS,redExposure:0,orangeExposure:0,damageSerial:0,lastDamageCause:null,failure:null,failureCause:null};
 }
 const BAD_LAUNCH_SECONDS=2.35, LAUNCH_SPEED=1.25;
-const GRACE=8, REDLINE=5700, LOW_REDLINE=1150, MAX_HEARTS=10, RED_DAMAGE_SECONDS=2;
+const GRACE=8, REDLINE=5700, LOW_REDLINE=1150, MAX_HEARTS=10, RED_DAMAGE_SECONDS=1, ORANGE_DAMAGE_SECONDS=1;
 function rpmZone(r){return r<LOW_REDLINE||r>REDLINE?'red':r<1500||r>4400?'orange':'green'}
 function redCause(d){
  // Neutral at a stop (including a recoverable stall) is not engine strain.
@@ -82,6 +82,7 @@ function redCause(d){
  if(d.launchBog||d.rpm<LOW_REDLINE)return 'stall';
  return d.rpm>REDLINE?'overrev':null;
 }
+function isOrange(d){return !d.stalled&&!d.launchBog&&d.gear!=='N'&&rpmZone(d.rpm)==='orange'}
 function loseHeart(d,cause,amount=1){
  if(d.failure)return 0;
  d.hearts=Math.max(0,d.hearts-amount);
@@ -89,17 +90,25 @@ function loseHeart(d,cause,amount=1){
  if(d.hearts===0){d.failure=cause;d.failureCause='hearts'}
  return amount;
 }
-function accumulateRedDamage(d,dt){
- const cause=redCause(d);
- if(!cause){d.redExposure=0;return}
- d.redExposure+=dt;
- while(d.redExposure>=RED_DAMAGE_SECONDS-1e-8&&!d.failure){
-  d.redExposure=Math.max(0,d.redExposure-RED_DAMAGE_SECONDS);loseHeart(d,cause);
+function accumulateZoneDamage(d,dt){
+ const cause=redCause(d),orange=!cause&&isOrange(d);
+ if(!cause)d.redExposure=0;
+ if(!orange)d.orangeExposure=0;
+ if(cause){
+  d.redExposure+=dt;
+  while(d.redExposure>=RED_DAMAGE_SECONDS-1e-8&&!d.failure){
+   d.redExposure=Math.max(0,d.redExposure-RED_DAMAGE_SECONDS);loseHeart(d,cause);
+  }
+ }else if(orange){
+  d.orangeExposure+=dt;
+  while(d.orangeExposure>=ORANGE_DAMAGE_SECONDS-1e-8&&!d.failure){
+   d.orangeExposure=Math.max(0,d.orangeExposure-ORANGE_DAMAGE_SECONDS);loseHeart(d,'orangeTime',.5);
+  }
  }
 }
 function stallEngine(d,cause){
  d.stalled=true;d.stallEvents++;d.lastStallCause=cause;d.launchBog=null;
- d.gear='N';d.v=0;d.rpm=0;d.accel=0;d.stall=0;d.overrev=0;d.redExposure=0;
+ d.gear='N';d.v=0;d.rpm=0;d.accel=0;d.stall=0;d.overrev=0;d.redExposure=0;d.orangeExposure=0;
 }
 function badLaunch(gear,speed){return Number(gear)>=2&&speed<LAUNCH_SPEED}
 function shift(d,gear){
@@ -122,12 +131,13 @@ function shift(d,gear){
 // A normal first-gear launch from neutral is always free.
 function attemptShift(d,gear,expected){
  if(d.failure)return {valid:false,damage:0,cause:null};
- const before=redCause(d), orange=!d.stalled&&d.gear!=='N'&&rpmZone(d.rpm)==='orange';
+ const before=redCause(d), orange=isOrange(d);
  const valid=shift(d,gear);
  const wrong=!valid||(expected&&gear!==expected);
  const after=redCause(d), cause=wrong?'shiftDamage':before||after||(orange?'orangeShift':null);
  const damage=cause?loseHeart(d,cause,cause==='orangeShift'?.5:1):0;
  if(!after)d.redExposure=0;
+ if(!isOrange(d))d.orangeExposure=0;
  return {valid,damage,cause:cause||null};
 }
 function tick(d,dt){
@@ -142,7 +152,7 @@ function tick(d,dt){
   const speed=b.speed*Math.max(0,1-t*2)+.48*Math.sin(Math.PI*t)*(1-t);
   d.accel=dt>0?(speed-d.v)/dt:0;d.v=speed;d.x+=speed*dt;
   d.rpm=Math.max(0,b.rpm*Math.pow(1-t,.72)*(.89+.11*Math.cos(b.elapsed*35)));
-  d.stall=b.elapsed;accumulateRedDamage(d,dt);
+  d.stall=b.elapsed;accumulateZoneDamage(d,dt);
   if(!d.failure&&b.elapsed>=BAD_LAUNCH_SECONDS-1e-8)stallEngine(d,'badLaunch');
   return;
  }
@@ -157,7 +167,7 @@ function tick(d,dt){
  if(d.rpm>REDLINE&&d.gear!=='N'){d.overrev+=dt}else{d.overrev=Math.max(0,d.overrev-dt*2.8)}
  const tooLow=Number(d.gear)>=2&&rawRPM(d.gear,d.v)<930&&d.v<4;
  if(tooLow){d.stall+=dt}else{d.stall=Math.max(0,d.stall-dt*2.8)}
- accumulateRedDamage(d,dt);
+ accumulateZoneDamage(d,dt);
  if(!d.failure&&d.stall>=GRACE)stallEngine(d,'lowRPM');
 }
 function recommendation(d){
@@ -210,11 +220,10 @@ function recommendation(d){
 }
 function warning(d){
  if(d.failure)return null;
- if(d.launchBog)return {type:'stall',label:'Engine bogging · shift into first!',remaining:Math.max(0,RED_DAMAGE_SECONDS-d.redExposure)};
+ if(d.launchBog)return {type:'stall',label:'Engine bogging · shift into first!',remaining:Math.max(0,RED_DAMAGE_SECONDS-d.redExposure),damage:1};
  const cause=redCause(d);
- if(cause)return {type:cause,label:cause==='overrev'?'High RPM · shift up!':d.gear==='N'?'Engage a gear!':'Low RPM · shift down!',remaining:Math.max(0,RED_DAMAGE_SECONDS-d.redExposure)};
- if(d.rpm>4400&&d.gear!=='N')return {type:'caution',label:'High RPM · shift up'};
- if(!d.stalled&&Number(d.gear)>=2&&d.rpm<1500)return {type:'caution',label:'Low RPM · shift down'};
+ if(cause)return {type:cause,label:cause==='overrev'?'High RPM · shift up!':d.gear==='N'?'Engage a gear!':'Low RPM · shift down!',remaining:Math.max(0,RED_DAMAGE_SECONDS-d.redExposure),damage:1};
+ if(isOrange(d))return {type:'caution',label:d.rpm>4400?'High RPM · shift up':d.gear==='1'?'Low RPM':'Low RPM · shift down',remaining:Math.max(0,ORANGE_DAMAGE_SECONDS-d.orangeExposure),damage:.5};
  return null;
 }
 // Timing is a coaching signal, not another way to lose the streak. Use
@@ -288,7 +297,7 @@ function cameraFrame(d,w,h,scale,exaggeration){
  const anchor=(d.x-cam.left)*scale;
  return {at,cam,anchor};
 }
-const api={makeTerrain,create,shift,attemptShift,rpmZone,tick,recommendation,warning,shiftFeedback,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE,LOW_REDLINE,MAX_HEARTS,RED_DAMAGE_SECONDS,BAD_LAUNCH_SECONDS};
+const api={makeTerrain,create,shift,attemptShift,rpmZone,tick,recommendation,warning,shiftFeedback,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE,LOW_REDLINE,MAX_HEARTS,RED_DAMAGE_SECONDS,ORANGE_DAMAGE_SECONDS,BAD_LAUNCH_SECONDS};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return}
 root.HillDrive=api;
 

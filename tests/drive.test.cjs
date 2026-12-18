@@ -26,25 +26,27 @@ test('a downshift restores acceleration on a typical hill', () => {
   assert.equal(car.accel, after);
 });
 
-test('guided drives tolerate a realistic reaction delay on seeded courses', () => {
-  for (let seed = 0; seed < 10; seed++) {
-    const car = drive.create(seed);
-    drive.attemptShift(car, '1', '1');
-    let pending = null;
-    let shifts = 0;
-    for (let step = 0; step < 6000; step++) {
-      drive.tick(car, 0.05);
-      assert.equal(car.failure, null, 'unexpected failure on seed ' + seed);
-      const recommendation = drive.recommendation(car);
-      if (recommendation && !pending) pending = { ...recommendation, at: car.time + 1.5 };
-      if (pending && car.time >= pending.at) {
-        assert.ok(drive.attemptShift(car, pending.gear, pending.gear).valid);
-        pending = null;
-        shifts++;
+test('guided drives remain playable with fast and novice reaction delays on seeded courses', () => {
+  for (const [delay,steps] of [[.65,6000],[1.5,2400]]) {
+    for (let seed = 0; seed < 10; seed++) {
+      const car = drive.create(seed);
+      drive.attemptShift(car, '1', '1');
+      let pending = null;
+      let shifts = 0;
+      for (let step = 0; step < steps; step++) {
+        drive.tick(car, 0.05);
+        assert.equal(car.failure, null, 'unexpected early failure on seed ' + seed + ' with delay ' + delay);
+        const recommendation = drive.recommendation(car);
+        if (recommendation && !pending) pending = { ...recommendation, at: car.time + delay };
+        if (pending && car.time >= pending.at) {
+          assert.ok(drive.attemptShift(car, pending.gear, pending.gear).valid);
+          pending = null;
+          shifts++;
+        }
       }
+      assert.ok(shifts > 10);
+      assert.ok(car.hearts>0);
     }
-    assert.ok(shifts > 10);
-    assert.ok(car.hearts>0, 'a 1.5 second reaction delay should survive five minutes, despite orange-zone costs');
   }
 });
 
@@ -187,14 +189,14 @@ test('selecting high gears from rest bogs and stalls the engine instead of creep
     assert.equal(car.lastStallCause,'badLaunch');
     assert.equal(car.stallEvents,1);
     assert.equal(car.gear,'N');
-    assert.equal(car.hearts,9,'only the sustained red-zone penalty applies to a low-level physics shift');
+    assert.equal(car.hearts,8,'two full seconds of red-zone damage apply to a low-level physics shift');
     assert.equal(car.rpm,0);
     assert.equal(car.v,0);
     assert.ok(car.x<1);
     assert.equal(drive.recommendation(car).gear,'1');
     assert.ok(drive.attemptShift(car,'1','1').valid);
     assert.equal(car.stalled,false);
-    assert.equal(car.hearts,9);
+    assert.equal(car.hearts,8);
   }
 });
 
@@ -251,19 +253,22 @@ test('idle neutral, a normal launch and green-zone shifts stay free; orange shif
  assert.equal(d.hearts,9);
 });
 
-test('orange RPM alone does not drain health, and red or a wrong gear overrides orange',()=>{
+test('orange RPM drains half a heart per full second, and red or a wrong gear overrides orange',()=>{
  const d=drive.create(7);
  d.v=17.5;drive.shift(d,'2');
  // Set terrain at the equilibrium grade so speed and orange RPM stay steady.
  const f=drive.forces('2',d.v,0),grade=f.net/(1380*9.81);
  d.terrain={sample:x=>({height:x*grade,grade})};
- for(let i=0;i<200;i++)drive.tick(d,.05);
+ for(let i=0;i<19;i++)drive.tick(d,.05);
  assert.equal(drive.rpmZone(d.rpm),'orange');
  assert.equal(d.hearts,10);
+ drive.tick(d,.05);assert.equal(d.hearts,9.5);
+ assert.equal(d.lastDamageCause,'orangeTime');
+ for(let i=0;i<20;i++)drive.tick(d,.05);assert.equal(d.hearts,9);
  assert.equal(drive.attemptShift(d,'3','4').damage,1);
  d.v=17.5;drive.shift(d,'2');
  assert.equal(drive.attemptShift(d,'1','1').damage,1,'landing in red overrides the orange half-heart cost');
- assert.equal(d.hearts,8);
+ assert.equal(d.hearts,7);
 });
 
 test('halves can finish a run and are clamped at zero',()=>{
@@ -290,16 +295,16 @@ test('red-zone shifts and incorrect gear selections cost exactly one heart each'
  assert.equal(d.hearts,7);
 });
 
-test('sustained red RPM drains one heart per two continuous seconds and zero hearts ends the run',()=>{
+test('sustained red RPM drains one heart per continuous second and zero hearts ends the run',()=>{
  const d=drive.create(3);
  d.terrain={sample:x=>({height:-.12*x,grade:-.12})};
  d.v=35;drive.shift(d,'1');
- for(let i=0;i<39;i++)drive.tick(d,.05);
+ for(let i=0;i<19;i++)drive.tick(d,.05);
  assert.equal(d.hearts,10);
  drive.tick(d,.05);assert.equal(d.hearts,9);
- for(let i=0;i<40;i++)drive.tick(d,.05);
+ for(let i=0;i<20;i++)drive.tick(d,.05);
  assert.equal(d.hearts,8);
- for(let i=0;i<320;i++)drive.tick(d,.05);
+ for(let i=0;i<160;i++)drive.tick(d,.05);
  assert.equal(d.hearts,0);assert.equal(d.failure,'overrev');
  assert.equal(d.failureCause,'hearts');
  const x=d.x;drive.tick(d,1);assert.equal(d.x,x);
@@ -308,12 +313,12 @@ test('sustained red RPM drains one heart per two continuous seconds and zero hea
 
 test('returning to safe RPM clears the continuous red timer',()=>{
  const d=drive.create(4);d.v=35;drive.shift(d,'1');
- for(let i=0;i<30;i++)drive.tick(d,.05);
+ for(let i=0;i<15;i++)drive.tick(d,.05);
  assert.equal(d.hearts,10);
  d.v=20;drive.shift(d,'4');
  drive.tick(d,.05);assert.equal(d.redExposure,0);
  d.v=35;drive.shift(d,'1');
- for(let i=0;i<30;i++)drive.tick(d,.05);
+ for(let i=0;i<15;i++)drive.tick(d,.05);
  assert.equal(d.hearts,10);
 });
 
@@ -326,4 +331,18 @@ test('wrong attempts can exhaust health without ever holding RPM in red',()=>{
  }
  assert.equal(d.failure,'shiftDamage');assert.equal(d.failureCause,'hearts');
  assert.equal(drive.attemptShift(d,'1','1').damage,0);
+});
+
+test('leaving orange resets its independent timer; sustained orange can end the run',()=>{
+ const d=drive.create(8);
+ d.v=17.5;drive.shift(d,'2');
+ const f=drive.forces('2',d.v,0),grade=f.net/(1380*9.81);
+ d.terrain={sample:x=>({height:x*grade,grade})};
+ for(let i=0;i<15;i++)drive.tick(d,.05);
+ assert.equal(d.hearts,10);assert.ok(d.orangeExposure>.7);
+ drive.shift(d,'3');drive.tick(d,.05);assert.equal(d.orangeExposure,0);
+ d.v=17.5;drive.shift(d,'2');d.hearts=.5;
+ for(let i=0;i<19;i++)drive.tick(d,.05);
+ assert.equal(d.hearts,.5);assert.equal(d.failure,null);
+ drive.tick(d,.05);assert.equal(d.hearts,0);assert.equal(d.failure,'orangeTime');
 });

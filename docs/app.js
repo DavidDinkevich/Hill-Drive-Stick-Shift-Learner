@@ -359,7 +359,7 @@ function renderHistory(entries,period,legacy){
    momentLabel(time)+' · '+(diff==='drive'?'Hill Drive'+(mode==='teacher'?' (legacy teacher)':''):titleCase(mode)+' · '+difficultyNames[diff]));
   let description,status;
   if(kind==='answer'){description=from+' → '+target;status=correct?'✓ Correct':'× '+(actual==='?'?'Missed':'Selected '+actual);}
-  else if(kind==='failure'){description=actual==='shiftDamage'?'Game over · incorrect shift':actual==='orangeShift'?'Game over · orange-zone shift':'Engine '+(actual==='stall'?'stalled':'over-rev');status='Game over'}
+  else if(kind==='failure'){description=actual==='shiftDamage'?'Game over · incorrect shift':actual==='orangeShift'?'Game over · orange-zone shift':actual==='orangeTime'?'Game over · sustained orange RPM':'Engine '+(actual==='stall'?'stalled':'over-rev');status='Game over'}
   else if(kind==='stall'){description='Engine stalled';status='Recovered'}
   else {description=from+' → '+actual;status=kind==='free'?'Free shift':'Blocked'}
   body.append(create('strong','',description),meta);
@@ -509,7 +509,7 @@ function renderDriveHUD(drawScene=true){
  const warning=D.warning(d);
  const box=el('engineWarning');
  box.hidden=!warning||s.state==='ended';el('driveFeedbackSlot').hidden=!box.hidden;box.classList.toggle('danger-warning',warning&&warning.type!=='caution');
- box.textContent=warning?warning.label+(warning.remaining!==undefined?' · −1 ♥ in '+Math.ceil(warning.remaining)+'s':''):'';
+ box.textContent=warning?warning.label+(warning.remaining!==undefined?' · −'+(warning.damage===.5?'½':'1')+' ♥ in '+Math.ceil(warning.remaining)+'s':''):'';
  const pauseButton=el('pauseButton'),pauseLabel=s.paused?'Resume':'Pause';
  pauseButton.setAttribute('aria-label',pauseLabel);pauseButton.title=pauseLabel;pauseButton.setAttribute('aria-pressed',String(s.paused));
  el('sceneOverlay').hidden=!s.paused&&s.state!=='ended';el('sceneOverlay').textContent=s.state==='ended'?'Game over':'Paused';
@@ -654,7 +654,10 @@ function frame(now){
    const urgent=s.drive.overrev>0||s.drive.stall>0||D.rpmZone(s.drive.rpm)==='red';
    if(r&&(!s.target||urgent&&s.target!==r.gear)){setDrivePrompt(s,r);s.feedback='';s.feedbackType='';renderGame()}
   }
-  if(s.drive.damageSerial!==damage&&!s.drive.failure&&s.drive.stallEvents===stalls)showShiftReaction({kind:'wrong',text:'Red zone · −1 ♥'});
+  if(s.drive.damageSerial!==damage&&!s.drive.failure&&s.drive.stallEvents===stalls){
+   const orange=s.drive.lastDamageCause==='orangeTime';
+   showShiftReaction({kind:orange?'early':'wrong',text:orange?'Orange zone · −½ ♥':'Red zone · −1 ♥'});
+  }
  }
  if(s?.drive&&screen==='game'){
   if(active)D.render(el('roadCanvas'),s.drive);
