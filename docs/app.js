@@ -25,7 +25,7 @@ const difficultyNames={any:'Learn Gears',drive:'Hill Drive',realistic:'Classic (
 // A visit spans retries and mode switches, but it is never serialized.
 // Reloading (or returning after 30 minutes without an answer) starts fresh.
 const visitId=()=>window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-let practiceVisit=visitId(),lastActivity=Date.now(),models={},historyLimit=50;
+let practiceVisit=visitId(),lastActivity=Date.now(),models={},historyLimit=50,runHistoryLimit=15;
 function beginActivity(){
  const now=Date.now();
  if(now-lastActivity>30*60*1000){practiceVisit=visitId();models={}}
@@ -40,7 +40,7 @@ function checkpointDrive(s,status='active',force=false){
  if(!s?.drive||!s.runId||s.runStartedAtSim===null||s.state==='ended'&&status!=='gameOver')return;
  if(!force&&s.drive.time-s.lastRunCheckpoint<5)return;
  const record=getRecord(s.mode,s.difficulty),elapsed=s.drive.time-s.runStartedAtSim;
- E.recordDriveRun(record,s.runVisit,s.runId,s.drive.x,elapsed,status);
+ E.recordDriveRun(record,s.runVisit,s.runId,s.drive.x,elapsed,status,Date.now(),{heartsLost:D.MAX_HEARTS-s.drive.hearts,correct:s.runCorrect,missed:s.runMissed});
  s.lastRunCheckpoint=s.drive.time;save();
 }
 function renderDistanceScore(s){
@@ -125,7 +125,7 @@ function startGame(mode,diff,show=true){
  cancelTimer();stopDrag();clearShiftReaction();silenceAudio();beginActivity();
  if(el('mistakeDialog').open)el('mistakeDialog').close();
  session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':nextPracticeGear(mode,diff,'N',null),streak:0,state:'playing',actual:null,feedback:'',paused:false,labelsVisible};
- if(diff==='drive'){session.drive=D.create();session.runId=visitId();session.runVisit=practiceVisit;session.runStartedAtSim=null;session.lastRunCheckpoint=0;setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
+ if(diff==='drive'){session.drive=D.create();session.runId=visitId();session.runVisit=practiceVisit;session.runStartedAtSim=null;session.lastRunCheckpoint=0;session.runCorrect=0;session.runMissed=0;setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
  if(show)setScreen('game');
  renderGame();
  if(show&&session.drive&&soundEnabled)playEngine(true);
@@ -209,7 +209,7 @@ function driveAnswer(actual){
    save();if(s.drive.failure)engineFailure(s);else renderGame();return;
  }
  const correct=actual===expected;
- if(correct)s.streak++;
+ if(correct){s.streak++;s.runCorrect++}else s.runMissed++;
  E.recordPracticeAnswer(record,practiceVisit,s.source,expected,actual,correct,s.streak,time);
  save();s.actual=actual;
  if(s.drive.failure){engineFailure(s);return}
@@ -321,7 +321,7 @@ pattern.addEventListener('pointerup',event=>{
 });
 pattern.addEventListener('pointercancel',event=>{if(drag?.pointerId===event.pointerId){stopDrag();if(session)renderGame()}});
 pattern.addEventListener('lostpointercapture',event=>{if(drag?.pointerId===event.pointerId){drag=null;if(session)renderGame()}});
-function openStats(from){if(from==='game')checkpointDrive(session,'active',true);returnScreen=from;historyLimit=50;el('periodFilter').value='all';stopDrag();el('difficultyFilter').value=from==='game'&&session?session.difficulty:difficulty;el('modeFilter').value=from==='game'&&session?session.mode:'all';if(from==='game'&&session)renderGame();setScreen('stats')}
+function openStats(from){if(from==='game')checkpointDrive(session,'active',true);returnScreen=from;historyLimit=50;runHistoryLimit=15;el('periodFilter').value='all';stopDrag();el('difficultyFilter').value=from==='game'&&session?session.difficulty:difficulty;el('modeFilter').value=from==='game'&&session?session.mode:'all';if(from==='game'&&session)renderGame();setScreen('stats')}
 el('homeStats').addEventListener('click',()=>openStats('home'));
 el('gameStats').addEventListener('click',()=>openStats('game'));
 el('results').addEventListener('click',()=>openStats('game'));
@@ -389,6 +389,79 @@ function renderHistory(entries,period,legacy){
  }
  el('historyMore').hidden=entries.length<=historyLimit;
 }
+function formatRate(value){return value===null?'—':value.toFixed(1)+' ♥/km'}
+function runStatus(run){
+ if(run.completed)return 'Game over';
+ if(session?.runId===run.id&&session.state!=='ended')return 'In progress';
+ return run.status==='restart'?'Restarted':'Stopped early';
+}
+function chartNode(tag,attrs={},text=null){
+ const node=document.createElementNS(SVG,tag);
+ for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+ if(text!==null)node.textContent=text;
+ return node;
+}
+function renderRunPlot(svg,runs,pointValue,rollingValue,unit){
+ svg.replaceChildren();
+ const points=runs.map(pointValue),trend=runs.map(rollingValue);
+ const values=[...points,...trend].filter(v=>v!==null&&Number.isFinite(v));
+ svg.toggleAttribute('hidden',values.length===0);
+ if(!values.length)return false;
+ const width=360,height=195,left=44,right=13,top=13,bottom=34,plotW=width-left-right,plotH=height-top-bottom;
+ const max=Math.max(unit==='km'?.1:1,values.reduce((a,b)=>Math.max(a,b),0));
+ const power=10**Math.floor(Math.log10(max/4));
+ const step=([1,2,2.5,5,10].find(v=>v*power>=max/4)||10)*power;
+ const ymax=step*4;
+ const x=i=>left+(runs.length===1?plotW/2:i/(runs.length-1)*plotW);
+ const y=v=>top+plotH*(1-v/ymax);
+ const axisNumber=n=>unit==='km'?Number(n.toFixed(3)).toString():Number(n.toFixed(2)).toString();
+ for(let i=0;i<=4;i++){
+  const v=i*step,h=y(v);
+  svg.append(chartNode('line',{class:'chart-grid',x1:left,y1:h,x2:width-right,y2:h}),chartNode('text',{class:'chart-label',x:left-5,y:h+3,'text-anchor':'end'},axisNumber(v)));
+ }
+ svg.append(chartNode('text',{class:'chart-unit',x:4,y:9},unit));
+ const first=0,last=runs.length-1;
+ const tickIndices=runs.length<=5?runs.map((_,i)=>i):[first,Math.round(last/4),Math.round(last/2),Math.round(last*3/4),last];
+ for(const i of new Set(tickIndices))svg.append(chartNode('text',{class:'chart-label',x:x(i),y:height-16,'text-anchor':i===first&&last>0?'start':i===last&&last>0?'end':'middle'},String(runs[i].index)));
+ svg.append(chartNode('text',{class:'chart-unit',x:left+plotW/2,y:height-2,'text-anchor':'middle'},'Run (oldest → newest)'));
+ let path='',open=false;
+ trend.forEach((v,i)=>{if(v===null||!Number.isFinite(v)){open=false;return}path+=(open?' L':' M')+x(i).toFixed(2)+' '+y(v).toFixed(2);open=true});
+ if(path)svg.append(chartNode('path',{class:'chart-trend',d:path}));
+ trend.forEach((v,i)=>{if(v!==null&&Number.isFinite(v)&&runs.length===1)svg.append(chartNode('circle',{class:'chart-trend-dot',cx:x(i),cy:y(v),r:3.5}))});
+ points.forEach((v,i)=>{
+  if(v===null||!Number.isFinite(v))return;
+  const run=runs[i],dot=chartNode('circle',{class:'run-point '+(run.completed?'completed':'stopped'),cx:x(i),cy:y(v),r:runs.length>80?2.3:4});
+  dot.append(chartNode('title',{},'Run '+run.index+' · '+momentLabel(run.time)+' · '+runStatus(run)+' · '+(unit==='km'?formatDistance(run.meters):formatRate(v))));
+  svg.append(dot);
+ });
+ return true;
+}
+function renderDriveProgress(events,visible){
+ el('driveProgress').hidden=!visible;if(!visible)return;
+ const progress=E.driveProgress(events),runs=progress.runs;
+ el('driveRunCount').textContent=runs.length?runs.length+' recorded run'+(runs.length===1?'':'s')+' · '+progress.completedCount+' game over · '+(runs.length-progress.completedCount)+' stopped or in progress':'No recorded drives yet. Start a Hill Drive run to see your progress.';
+ el('driveProgressContent').hidden=!runs.length;
+ if(!runs.length)return;
+ el('avgDriveDistance').textContent=progress.averageDistance===null?'—':formatDistance(progress.averageDistance);
+ el('recentDriveDistance').textContent=progress.recentDistance===null?'—':formatDistance(progress.recentDistance);
+ el('avgDriveRate').textContent=formatRate(progress.damageRate);
+ el('recentDriveRate').textContent=formatRate(progress.recentRate);
+ renderRunPlot(el('distancePlot'),runs,r=>r.meters/1000,r=>r.rollingDistance===null?null:r.rollingDistance/1000,'km');
+ el('damagePlotEmpty').hidden=renderRunPlot(el('damagePlot'),runs,r=>r.rate,r=>r.rollingRate,'♥/km');
+ const list=el('driveRunRows');list.replaceChildren();
+ for(const run of [...runs].reverse().slice(0,runHistoryLimit)){
+  const row=create('div','run-row'),head=create('div','run-row-head'),info=create('div','run-row-info');
+  head.append(create('strong','','Run '+run.index+' · '+formatDistance(run.meters)),create('span',run.completed?'run-completed':'run-stopped',runStatus(run)));
+  info.append(create('span','',momentLabel(run.time)+' · '+formatDuration(run.seconds)));
+  const details=[];
+  details.push(run.heartsLost===null?'Heart loss not recorded':run.heartsLost+' ♥ lost');
+  if(run.rate!==null)details.push(formatRate(run.rate));
+  if(run.correct!==null&&run.missed!==null&&run.correct+run.missed>0)details.push(Math.round(100*run.correct/(run.correct+run.missed))+'% shift accuracy');
+  info.append(create('span','',details.join(' · ')));
+  row.append(head,info);list.append(row);
+ }
+ el('runHistoryMore').hidden=runs.length<=runHistoryLimit;
+}
 function renderStats(){
  const mode=el('modeFilter').value,diff=el('difficultyFilter').value;
  const records=[];
@@ -415,6 +488,7 @@ function renderStats(){
  el('driveBestDistance').textContent=formatDistance(driveTotal.bestDistance);
  el('driveBestTime').textContent=formatDuration(driveTotal.bestTime);
  el('statsRight').textContent=total.correct;el('statsWrong').textContent=total.missed;
+ renderDriveProgress(filtered.filter(row=>row.diff==='drive').map(row=>row.event),diff==='drive'||diff==='all');
  const bins=gears.map(gear=>{
    let missed=0,attempts=0;
    for(const source of gears){const key=source+'>'+gear;missed+=total.errors[key]||0;attempts+=total.attempts[key]||0}
@@ -460,12 +534,13 @@ function renderStats(){
  }
  el('storageInfo').textContent=storageOK?'Statistics are saved on this device.':'The latest statistics could not be saved on this device. Previously saved data is unchanged.';
 }
-for(const id of ['modeFilter','difficultyFilter'])el(id).addEventListener('change',()=>{historyLimit=50;el('periodFilter').value='all';renderStats()});
-el('periodFilter').addEventListener('change',()=>{historyLimit=50;renderStats()});
+for(const id of ['modeFilter','difficultyFilter'])el(id).addEventListener('change',()=>{historyLimit=50;runHistoryLimit=15;el('periodFilter').value='all';renderStats()});
+el('periodFilter').addEventListener('change',()=>{historyLimit=50;runHistoryLimit=15;renderStats()});
 el('historyMore').addEventListener('click',()=>{historyLimit+=50;renderStats()});
+el('runHistoryMore').addEventListener('click',()=>{runHistoryLimit+=15;renderStats()});
 el('clearStats').addEventListener('click',()=>{
  if(!confirm('Delete every saved score and mistake on this device?'))return;
- const old=session;session=null;data={};models={};practiceVisit=visitId();lastActivity=Date.now();historyLimit=50;el('periodFilter').value='all';save();if(old)startGame(old.mode,old.difficulty,false);renderStats();
+ const old=session;session=null;data={};models={};practiceVisit=visitId();lastActivity=Date.now();historyLimit=50;runHistoryLimit=15;el('periodFilter').value='all';save();if(old)startGame(old.mode,old.difficulty,false);renderStats();
 });
 // Hill Drive runtime. Rendering and simulation use a single animation loop.
 let lastFrame=0,lastPaint=0,soundEnabled=true,audioBlocked=false,audioPending=false,audioMode='smooth';

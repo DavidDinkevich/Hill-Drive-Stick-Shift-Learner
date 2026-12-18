@@ -89,7 +89,8 @@
  // Compact tuples keep the full chronological history affordable in localStorage.
  // [timestamp, kind, starting gear, requested gear, actual gear, correct, streak]
  // kind: 'answer', 'free', 'rejected', 'stall', 'failure', or 'driveRun'.
- // Drive run snapshots have a separate tuple: [timestamp, 'driveRun', runId, status, meters, seconds].
+ // Drive snapshots optionally include {heartsLost, correct, missed} as a seventh field.
+ // [timestamp, 'driveRun', runId, status, meters, seconds, metrics?]
  function appendHistory(record,id,event){
    if(!Array.isArray(record.history))record.history=[];
    let visit=record.history.at(-1);
@@ -103,9 +104,14 @@
  }
  // Update one dated snapshot per run, not one event for each checkpoint.
  // Keep the legacy best-shift streak and all transition counts untouched.
- function recordDriveRun(record,id,runId,meters,seconds,status,time=Date.now()){
+ function recordDriveRun(record,id,runId,meters,seconds,status,time=Date.now(),metrics=null){
    meters=Math.max(0,Math.floor(Number(meters)||0));
    seconds=Math.max(0,Math.floor(Number(seconds)||0));
+   const details=metrics&&{
+     heartsLost:Math.max(0,Math.min(10,Number(metrics.heartsLost)||0)),
+     correct:Math.max(0,Math.floor(Number(metrics.correct)||0)),
+     missed:Math.max(0,Math.floor(Number(metrics.missed)||0))
+   };
    record.bestDistance=Math.max(record.bestDistance||0,meters);
    record.bestTime=Math.max(record.bestTime||0,seconds);
    if(!Array.isArray(record.history))record.history=[];
@@ -116,14 +122,50 @@
        const event=visit.events.find(e=>e[1]==='driveRun'&&e[2]===runId);
        if(event){
          event[0]=Math.max(event[0],time);event[3]=status;event[4]=Math.max(event[4],meters);event[5]=Math.max(event[5],seconds);
+         if(details)event[6]=details;
          visit.lastAt=Math.max(visit.lastAt||0,time);return record;
        }
      }
    }
    if(!visit){visit={id,startedAt:time,lastAt:time,events:[]};record.history.push(visit)}
-   visit.events.push([time,'driveRun',runId,status,meters,seconds]);
+   const event=[time,'driveRun',runId,status,meters,seconds];
+   if(details)event.push(details);
+   visit.events.push(event);
    visit.lastAt=Math.max(visit.lastAt||0,time);
    return record;
+ }
+ // A voluntary stop is right-censored: its distance is observed, not
+ // evidence the learner could not go farther. Only game overs enter the
+ // completed-distance mean. Damage efficiency includes measured stops.
+ function driveProgress(events,windowSize=5,minRateMeters=100){
+   const unique=new Map();
+   for(const event of events){
+     if(event[1]!=='driveRun')continue;
+     const old=unique.get(event[2]);
+     if(!old||event[0]>=old[0])unique.set(event[2],event);
+   }
+   const runs=[...unique.values()].sort((a,b)=>a[0]-b[0]).map(([time,,id,status,meters,seconds,metrics],i)=>{
+     // v22 saved distance but not remaining health. A game over always
+     // used all ten hearts; an interrupted legacy run has unknown damage.
+     const completed=status==='gameOver',loss=Number.isFinite(metrics?.heartsLost)?Math.max(0,Math.min(10,metrics.heartsLost)):completed?10:null;
+     const distance=Math.max(0,Number(meters)||0);
+     const correct=Number.isFinite(metrics?.correct)?Math.max(0,metrics.correct):null;
+     const missed=Number.isFinite(metrics?.missed)?Math.max(0,metrics.missed):null;
+     return {index:i+1,id,time,status,completed,meters:distance,seconds:Math.max(0,Number(seconds)||0),heartsLost:loss,correct,missed,rate:loss!==null&&distance>=minRateMeters?loss*1000/distance:null};
+   });
+   const complete=[],measured=[],recentComplete=[],recentMeasured=[];
+   const mean=xs=>xs.length?xs.reduce((n,x)=>n+x.meters,0)/xs.length:null;
+   const rate=xs=>{
+     const meters=xs.reduce((n,x)=>n+x.meters,0);
+     return meters>=minRateMeters?1000*xs.reduce((n,x)=>n+x.heartsLost,0)/meters:null;
+   };
+   for(const run of runs){
+     if(run.completed){complete.push(run);recentComplete.push(run);if(recentComplete.length>windowSize)recentComplete.shift()}
+     if(run.heartsLost!==null){measured.push(run);recentMeasured.push(run);if(recentMeasured.length>windowSize)recentMeasured.shift()}
+     run.rollingDistance=mean(recentComplete);
+     run.rollingRate=rate(recentMeasured);
+   }
+   return {runs,completedCount:complete.length,measuredCount:measured.length,averageDistance:mean(complete),recentDistance:mean(recentComplete),damageRate:rate(measured),recentRate:rate(recentMeasured),windowSize,minRateMeters};
  }
  function recordFromEvents(events){
    const record=emptyRecord();
@@ -174,6 +216,6 @@
    }
    return result;
  }
- const api={gears,positions,names,realistic,nextGear,ADAPTIVE,createAdaptiveModel,updateAdaptiveModel,adaptiveDistribution,nextAdaptiveGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,recordPracticeAnswer,appendHistory,recordDriveRun,recordFromEvents,aggregate,migrateMemoryPractice};
+ const api={gears,positions,names,realistic,nextGear,ADAPTIVE,createAdaptiveModel,updateAdaptiveModel,adaptiveDistribution,nextAdaptiveGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,recordPracticeAnswer,appendHistory,recordDriveRun,driveProgress,recordFromEvents,aggregate,migrateMemoryPractice};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.GearEngine=api;
 })(typeof window!=='undefined'?window:globalThis);

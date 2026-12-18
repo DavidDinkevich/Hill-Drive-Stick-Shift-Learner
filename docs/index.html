@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 <main id="app">
@@ -59,6 +59,23 @@
 <div class="filter-row"><label>Mode<select id="modeFilter"><option value="all">All modes</option><option value="student">Student</option><option value="teacher">Teacher</option></select></label><label>Practice<select id="difficultyFilter"><option value="any">Learn Gears</option><option value="drive">Hill Drive</option><option value="realistic">Classic (old)</option><option value="all">All practice</option></select></label></div>
 <div class="filter-row"><label>Time period<select id="periodFilter"><option value="all">All time</option></select></label></div>
 <div class="stats-summary"><div><span id="statsBestLabel">Best streak</span><strong id="statsBest">0</strong></div><div><span>Correct</span><strong id="statsRight">0</strong></div><div><span>Missed</span><strong id="statsWrong">0</strong></div></div>
+<section class="stats-card drive-progress" id="driveProgress" hidden>
+<h2>Driving progress</h2>
+<p id="driveRunCount"></p>
+<div id="driveProgressContent" hidden>
+<div class="progress-metrics">
+<div><span>Avg. game-over distance</span><strong id="avgDriveDistance">—</strong></div>
+<div><span>Last 5 game-over runs</span><strong id="recentDriveDistance">—</strong></div>
+<div><span>Hearts lost / km</span><strong id="avgDriveRate">—</strong></div>
+<div><span>Last 5 measured runs</span><strong id="recentDriveRate">—</strong></div>
+</div>
+<div class="progress-key"><span><i class="legend-dot completed"></i>Game over</span><span><i class="legend-dot stopped"></i>Stopped early</span><span><i class="legend-line"></i>Rolling average</span></div>
+<div class="progress-plot"><h3>Distance per run</h3><svg id="distancePlot" viewBox="0 0 360 195" role="img" aria-label="Chronological run distances and rolling average of completed runs"></svg><p>Average of up to five game-over runs. Interrupted drives are shown but excluded from the average.</p></div>
+<div class="progress-plot"><h3>Hearts lost per kilometer <small>Lower is better</small></h3><svg id="damagePlot" viewBox="0 0 360 195" role="img" aria-label="Chronological heart-loss rates and distance-weighted rolling rate"></svg><p id="damagePlotEmpty" hidden>Not enough measured distance yet.</p><p>Rolling rate = total hearts lost ÷ total kilometers across up to five measured runs, including early stops. Individual rates require at least 100 m.</p></div>
+<h3>Runs</h3>
+<div id="driveRunRows"></div><button class="quiet" id="runHistoryMore" hidden>Show older runs</button>
+</div>
+</section>
 <section class="stats-card" id="driveStats" hidden><h2>Hill drive outcomes</h2><div class="drive-stats-grid"><div id="driveBestDistanceWrap"><span>Best distance</span><strong id="driveBestDistance">0.00 km</strong></div><div><span>Best survival time</span><strong id="driveBestTime">0:00</strong></div><div><span>Over-revs</span><strong id="overrevCount">0</strong></div><div><span>Stalls</span><strong id="stallCount">0</strong></div><div><span>Free shifts</span><strong id="freeShiftCount">0</strong></div></div></section>
 <section class="stats-card"><h2>Miss rate by target gear</h2><p>Misses out of attempts, by requested gear.</p><div id="histogram"></div></section>
 <section class="stats-card"><h2>Incorrect transitions</h2><p>Rows: starting gear. Columns: requested gear. Counts of failed shifts.</p><div class="matrix-wrap"><table id="matrix"></table></div></section>
@@ -73,9 +90,9 @@
 </dialog>
 <audio id="stallAudio" preload="auto" playsinline webkit-playsinline></audio>
 <audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
-<script src="engine.js?v=22"></script>
-<script src="drive.js?v=22"></script>
-<script src="stall-audio.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="engine.js?v=23"></script>
+<script src="drive.js?v=23"></script>
+<script src="stall-audio.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

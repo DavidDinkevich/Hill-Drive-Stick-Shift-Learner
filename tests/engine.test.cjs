@@ -176,3 +176,58 @@ test('a running distance snapshot is updated in the original visit across other 
   assert.equal(record.history[1].events[0][1],'answer');
   assert.equal(record.bestDistance,987);
 });
+
+test('driving progress separates censored distances and uses a distance-weighted damage rate',()=>{
+ const r=engine.emptyRecord();
+ const save=(id,meters,loss,status,t,correct=5,missed=1)=>engine.recordDriveRun(r,'visit',id,meters,60,status,t,{heartsLost:loss,correct,missed});
+ save('a',1000,10,'gameOver',1000);
+ save('b',100,1,'left',2000);
+ save('c',3000,10,'gameOver',3000);
+ save('d',0,2,'restart',4000); // a bad launch still counts in the aggregate
+ save('e',2000,4,'active',5000);
+ save('b',150,1.5,'left',2000); // update the same run
+ const runs=engine.driveProgress(r.history[0].events);
+ assert.equal(runs.runs.length,5);
+ assert.equal(runs.completedCount,2);
+ assert.equal(runs.averageDistance,2000);
+ assert.equal(runs.recentDistance,2000);
+ assert.equal(runs.runs.find(a=>a.id==='b').completed,false);
+ assert.equal(runs.runs.find(a=>a.id==='d').rate,null);
+ assert.equal(runs.runs.find(a=>a.id==='a').correct,5);
+ assert.ok(Math.abs(runs.damageRate-(27.5/6.15))<1e-10);
+ assert.equal(runs.recentRate,runs.damageRate);
+ assert.ok(Math.abs(runs.runs.at(-1).rollingRate-runs.damageRate)<1e-10);
+ assert.equal(runs.runs.at(-1).rollingDistance,2000);
+});
+
+test('legacy interrupted runs do not imply zero damage; game-over runs used ten hearts',()=>{
+ const events=[
+  [100,'driveRun','a','left',900,40],
+  [200,'driveRun','b','gameOver',2000,80],
+  [300,'driveRun','c','active',500,30,{heartsLost:0,correct:8,missed:0}],
+  [400,'driveRun','d','restart',80,5,{heartsLost:.5,correct:1,missed:0}],
+ ];
+ const progress=engine.driveProgress(events,2);
+ assert.equal(progress.runs[0].heartsLost,null);
+ assert.equal(progress.runs[1].heartsLost,10);
+ assert.equal(progress.runs[2].rate,0);
+ assert.equal(progress.runs[3].rate,null);
+ assert.equal(progress.averageDistance,2000);
+ assert.equal(progress.measuredCount,3);
+ assert.ok(Math.abs(progress.damageRate-10.5/2.58)<1e-10);
+ assert.ok(Math.abs(progress.recentRate-.5/.58)<1e-10);
+ assert.equal(engine.driveProgress(events.slice(0,1)).averageDistance,null);
+ assert.equal(engine.driveProgress(events.slice(0,1)).damageRate,null);
+ assert.equal(engine.driveProgress([]).runs.length,0);
+});
+
+test('only the most recent five completed distances contribute to the rolling mean',()=>{
+ const events=[];
+ for(let i=1;i<=7;i++)events.push([i,'driveRun','run-'+i,'gameOver',i*1000,200]);
+ events.push([8,'driveRun','stop','left',50,3,{heartsLost:0,correct:1,missed:0}]);
+ const progress=engine.driveProgress(events);
+ assert.equal(progress.averageDistance,4000);
+ assert.equal(progress.recentDistance,5000);
+ assert.equal(progress.runs.at(-1).rollingDistance,5000);
+ assert.equal(progress.completedCount,7);
+});
