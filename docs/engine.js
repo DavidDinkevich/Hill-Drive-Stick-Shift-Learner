@@ -13,6 +13,32 @@
    let roll=rng()*options.reduce((sum,[,w])=>sum+w,0);
    for(const [g,w] of options){if((roll-=w)<0)return g}return options.at(-1)[0];
  }
+ // The curriculum is deliberately ephemeral. A model is created afresh for
+ // a play session, never seeded from the long-term statistics.
+ const ADAPTIVE=Object.freeze({alpha:.25,temperature:.30,exploration:.30,prior:.20,cooldown:Object.freeze([.25,.50,.75])});
+ function createAdaptiveModel(){return {scores:Object.fromEntries(gears.map(g=>[g,ADAPTIVE.prior])),recent:[]}}
+ function updateAdaptiveModel(model,target,correct){
+   if(!gears.includes(target))return;
+   model.scores[target]=(1-ADAPTIVE.alpha)*model.scores[target]+ADAPTIVE.alpha*(correct?0:1);
+   model.recent=[target,...model.recent].slice(0,ADAPTIVE.cooldown.length);
+ }
+ function adaptiveDistribution(source,model){
+   const options=gears.filter(g=>g!==source);
+   const max=Math.max(...options.map(g=>model.scores[g]));
+   const weights=options.map(g=>{
+     const i=model.recent.indexOf(g);
+     const cooldown=i<0?1:ADAPTIVE.cooldown[i];
+     return Math.exp((model.scores[g]-max)/ADAPTIVE.temperature)*cooldown;
+   });
+   const z=weights.reduce((a,b)=>a+b,0);
+   return options.map((g,i)=>[g,ADAPTIVE.exploration/options.length+(1-ADAPTIVE.exploration)*weights[i]/z]);
+ }
+ function nextAdaptiveGear(source,model,rng=Math.random){
+   const options=adaptiveDistribution(source,model);
+   let roll=rng();
+   for(const [g,p] of options)if((roll-=p)<0)return g;
+   return options.at(-1)[0];
+ }
  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi));
  function graphDistance(a,b){
@@ -53,12 +79,35 @@
    const gear=hitGear(knob);
    return gear&&gear!==source?gear:null;
  }
- function emptyRecord(){return {best:0,correct:0,missed:0,attempts:{},errors:{},confusions:{}}}
+ function emptyRecord(){return {best:0,correct:0,missed:0,attempts:{},errors:{},confusions:{},history:[]}}
  function recordAnswer(record,source,target,actual,correct,streak){
    const key=source+'>'+target;
    record.attempts[key]=(record.attempts[key]||0)+1;
    if(correct){record.correct++;record.best=Math.max(record.best,streak)}
    else{record.missed++;record.errors[key]=(record.errors[key]||0)+1;const confusion=source+'>'+target+'>'+actual;record.confusions[confusion]=(record.confusions[confusion]||0)+1}
+ }
+ // Compact tuples keep the full chronological history affordable in localStorage.
+ // [timestamp, kind, starting gear, requested gear, actual gear, correct, streak]
+ // kind: 'answer', 'free', 'rejected', or 'failure'.
+ function appendHistory(record,id,event){
+   if(!Array.isArray(record.history))record.history=[];
+   let visit=record.history.at(-1);
+   if(!visit||visit.id!==id){visit={id,startedAt:event[0],events:[]};record.history.push(visit)}
+   visit.events.push(event);
+   visit.lastAt=event[0];
+ }
+ function recordPracticeAnswer(record,id,source,target,actual,correct,streak,time=Date.now()){
+   recordAnswer(record,source,target,actual,correct,streak);
+   appendHistory(record,id,[time,'answer',source,target,actual,correct?1:0,streak]);
+ }
+ function recordFromEvents(events){
+   const record=emptyRecord();
+   for(const [,kind,source,target,actual,correct,streak] of events){
+     if(kind==='answer')recordAnswer(record,source,target,actual,!!correct,streak);
+     else if(kind==='free')record.freeShifts=(record.freeShifts||0)+1;
+     else if(kind==='failure'){record.failures=record.failures||{stall:0,overrev:0};record.failures[actual]=(record.failures[actual]||0)+1;}
+   }
+   return record;
  }
  function aggregate(records){
    const total=emptyRecord();
@@ -69,6 +118,6 @@
    }
    return total;
  }
- const api={gears,positions,names,realistic,nextGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,aggregate};
+ const api={gears,positions,names,realistic,nextGear,ADAPTIVE,createAdaptiveModel,updateAdaptiveModel,adaptiveDistribution,nextAdaptiveGear,distance,graphDistance,stepGate,slideGate,hitGear,finishGear,emptyRecord,recordAnswer,recordPracticeAnswer,appendHistory,recordFromEvents,aggregate};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.GearEngine=api;
 })(typeof window!=='undefined'?window:globalThis);

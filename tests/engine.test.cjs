@@ -35,3 +35,71 @@ test('misses record both intended transitions and actual gear confusions', () =>
   assert.equal(record.correct, 1);
   assert.equal(record.missed, 1);
 });
+
+test('fresh adaptive models are uniform, exclude the current gear and guarantee exploration', () => {
+  const model=engine.createAdaptiveModel();
+  for(const source of gears){
+    const probabilities=Object.fromEntries(engine.adaptiveDistribution(source,model));
+    assert.equal(Object.keys(probabilities).length,6);
+    assert.ok(!(source in probabilities));
+    assert.ok(Math.abs(Object.values(probabilities).reduce((a,b)=>a+b,0)-1)<1e-12);
+    for(const p of Object.values(probabilities))assert.ok(Math.abs(p-1/6)<1e-12);
+    for(let i=0;i<100;i++)assert.notEqual(engine.nextAdaptiveGear(source,model,()=>i/100),source);
+  }
+});
+
+test('adaptive sampling prioritizes recent misses but correct answers rapidly reduce priority', () => {
+  const model=engine.createAdaptiveModel();
+  const initial=model.scores['4'];
+  for(let i=0;i<4;i++)engine.updateAdaptiveModel(model,'4',false);
+  const hard=model.scores['4'];assert.ok(hard>initial+.45);
+  // Three other completed shifts expire the cooldown.
+  for(const gear of ['1','2','5'])engine.updateAdaptiveModel(model,gear,true);
+  const odds=Object.fromEntries(engine.adaptiveDistribution('N',model));
+  assert.ok(odds['4']>odds['3']*2);
+  for(const p of Object.values(odds))assert.ok(p>=engine.ADAPTIVE.exploration/6-1e-12);
+  for(let i=0;i<4;i++)engine.updateAdaptiveModel(model,'4',true);
+  assert.ok(model.scores['4']<hard*.34);
+  assert.equal(model.scores['3'],initial,'only the requested gear gets an EMA update');
+  assert.equal(engine.createAdaptiveModel().scores['4'],initial,'a new session forgets the old EMA');
+});
+
+test('cooldown reduces immediate repetition without excluding difficult gears', () => {
+  const model=engine.createAdaptiveModel();
+  for(let i=0;i<4;i++)engine.updateAdaptiveModel(model,'4',false);
+  const recent=Object.fromEntries(engine.adaptiveDistribution('N',model))['4'];
+  model.recent=[];
+  const expired=Object.fromEntries(engine.adaptiveDistribution('N',model))['4'];
+  assert.ok(recent<expired);
+  assert.ok(recent>=.05-1e-12);
+});
+
+test('dated history retains every answer and reconstructs session-specific histograms', () => {
+  const record=engine.emptyRecord();
+  // Simulate a legacy answer with no date; it must remain in lifetime stats.
+  engine.recordAnswer(record,'N','1','1',true,1);
+  const t1=Date.UTC(2026,11,18,9);
+  engine.recordPracticeAnswer(record,'visit-a','N','4','3',false,0,t1);
+  engine.recordPracticeAnswer(record,'visit-a','N','4','4',true,1,t1+1000);
+  engine.recordPracticeAnswer(record,'visit-b','4','3','3',true,2,t1+86400000);
+  engine.appendHistory(record,'visit-b',[t1+86401000,'free','3','','4',1,2]);
+  engine.appendHistory(record,'visit-b',[t1+86402000,'failure','4','','stall',0,2]);
+  assert.equal(record.correct,3);
+  assert.equal(record.missed,1);
+  assert.equal(record.history.length,2);
+  assert.equal(record.history[0].events.length,2);
+  assert.equal(record.history[0].startedAt,t1);
+  assert.equal(record.history[0].lastAt,t1+1000);
+  const earlier=engine.recordFromEvents(record.history[0].events);
+  assert.equal(earlier.attempts['N>4'],2);
+  assert.equal(earlier.errors['N>4'],1);
+  const later=engine.recordFromEvents(record.history[1].events);
+  assert.equal(later.correct,1);
+  assert.equal(later.missed,0);
+  assert.equal(later.freeShifts,1);
+  assert.equal(later.failures.stall,1);
+  assert.equal(later.best,2);
+  const restored=JSON.parse(JSON.stringify(record));
+  assert.deepEqual(restored,record);
+  assert.ok(!JSON.stringify(record).includes('scores'),'EMA is not persisted with statistics');
+});

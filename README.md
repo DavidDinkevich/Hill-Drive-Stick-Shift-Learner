@@ -20,9 +20,10 @@ For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the s
 
 - **Teacher:** read the highlighted gear aloud, then record correct or missed answers.
 - **Student:** drag the virtual shifter across a forgiving H-pattern, continuously from the previous gear. The requested gear is shown in text, but the gear positions aren't labeled.
-- **Any gear:** randomized memory drill across all seven gear positions, including reverse and neutral.
-- **Hill drive:** a procedurally generated side-scrolling driving course with sustained variable-grade climbs, automatic throttle, a color-banded RPM meter, suggested shifts, engine sound, and forgiving stall/over-rev recovery periods. Fixed-scale parallax layers keep scenery spacing stable; the cinematic lagging camera lets the car surge more than two car lengths forward on a strong downshift before catching up. Starting in a high gear causes a brief mechanical shudder, an original sputtering sound and a stall unless the learner corrects it. A brief coaching reaction after each shift encourages timely changes without penalizing the score for slower responses. Reverse is blocked at every speed on this forward-driving course.
-- **Statistics:** separate records per mode and practice type, high scores, mistakes, and transition/confusion matrices. All records are stored locally in the browser and are not uploaded.
+- **Any gear:** uniform randomized memory drill across all seven gear positions, including reverse and neutral.
+- **Adaptive:** the same memory drill, with a session-only marginal error EMA (alpha 0.25), softmax temperature 0.30, 30% uniform exploration, and cooldown weights 0.25/0.50/0.75 for the three most recent targets. Scores start equal each visit, survive streak restarts, and reset on page reload or after 30 minutes of inactivity. Teacher and student have independent in-memory models. Adaptive and uniform practice have separate high scores; no EMA or recent-target queue is persisted.
+- **Hill drive:** a procedurally generated side-scrolling driving course with sustained variable-grade climbs, automatic throttle, a color-banded RPM meter, suggested shifts, engine sound with automatic native-audio fallback, and forgiving stall/over-rev recovery periods. Fixed-scale parallax layers keep scenery spacing stable; the cinematic lagging camera lets the car surge more than two car lengths forward on a strong downshift before catching up. Starting in a high gear causes a brief mechanical shudder, an original sputtering sound and a stall unless the learner corrects it. A brief coaching reaction after each shift encourages timely changes without penalizing the score for slower responses. Reverse is blocked at every speed on this forward-driving course.
+- **Statistics:** separate records per mode and practice type, high scores, mistakes, and transition/confusion matrices. All recorded answers, free/blocked hill shifts and engine failures are saved with timestamps and visit identifiers; use the date or session filters to reconstruct period-specific summaries, missed-gear rates, matrices and individual moves. Older aggregate statistics are retained, but cannot be assigned historical dates retroactively. All records are stored locally in the browser and are not uploaded.
 
 ## Project layout
 
@@ -48,13 +49,13 @@ Use Node.js 18 or newer:
 node --test tests/*.test.cjs
 ```
 
-The tests cover gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, fixed-scale road motion, camera surge and recovery, shift timing feedback, high-gear launch stall and recovery, reverse lockout, procedural stall sound, gear-dependent cruising speed, sustained steep climbs, and simulated guided drives with a reaction delay.
+The tests cover adaptive gear sampling, cooldown/exploration, session-independent history reconstruction, gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, fixed-scale road motion, camera surge and recovery, shift timing feedback, high-gear launch stall and recovery, reverse lockout, procedural stall sound, gear-dependent cruising speed, sustained steep climbs, and simulated guided drives with a reaction delay.
 
 ## Model limitations
 
 Hill drive deliberately exaggerates vehicle acceleration and grades for learning. It is an arcade simulation, not a calibrated model of a real vehicle. The automatic-clutch launch model requires first from rest; it does not simulate clutch modulation or brake control, nor replace supervised driving lessons. Practice while parked, with the engine off.
 
-The app uses browser-local storage; scores are scoped to the current browser and site origin. They are not included in this repository. Code updates preserve existing stats when the storage keys and data format remain compatible.
+The app uses browser-local storage; scores and compact timestamped move history are scoped to the current browser and site origin. The adaptive curriculum itself exists only in memory. History is not silently truncated; if storage quota is reached, the UI reports that the latest changes could not be saved. They are not included in this repository. Code updates preserve existing stats when the storage keys and data format remain compatible.
 
 ## Deployment
 
