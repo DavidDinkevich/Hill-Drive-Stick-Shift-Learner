@@ -49,7 +49,7 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 .driving .scoreboard span{font-size:12px}.driving .scoreboard strong{font-size:25px}
 .drive-scene{background:#1c252d;border:1px solid #3c4851;border-radius:17px;overflow:hidden;flex-shrink:0}
 .scene-picture{position:relative;overflow:hidden;background:#a3d5e7}
-#roadCanvas{display:block;width:100%;height:clamp(118px,19.6dvh,188px)}
+#roadCanvas{display:block;width:100%;height:clamp(145px,26.5dvh,250px)}
 .scene-tools{position:absolute;top:8px;right:8px;display:flex;gap:5px}
 .scene-tools button{background:#10212bcc;color:white;border:1px solid #ffffff38;border-radius:9px;padding:7px 9px;min-height:31px;font-size:12px;font-weight:750}
 .shift-reaction{position:absolute;right:9px;bottom:9px;z-index:1;pointer-events:none;padding:6px 10px;border-radius:10px;border:1px solid #ffffff40;background:#152731e8;color:#edf4f2;font-size:clamp(12px,3.3vw,14px);line-height:1.1;font-weight:800;white-space:nowrap;box-shadow:0 2px 9px #14291d30;opacity:0}
@@ -60,24 +60,24 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 @keyframes shift-reaction{0%{opacity:0;transform:translateY(5px) scale(.96)}12%,65%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-4px) scale(1)}}
 @media(prefers-reduced-motion:reduce){.shift-reaction.visible{animation:shift-reaction-fade 1.8s linear both}@keyframes shift-reaction-fade{0%,75%{opacity:1}100%{opacity:0}}}
 .scene-overlay{position:absolute;inset:0;display:grid;place-items:center;background:#0c182b55;font-size:24px;font-weight:850;pointer-events:none}
-.drive-hud{display:flex;align-items:center;gap:12px;padding:9px 11px}
-.hud-stat{min-width:30px;flex-shrink:0}.hud-stat small{display:block;font-size:11px;font-weight:700;color:#b2bec7;white-space:nowrap}.hud-stat strong{font-size:19px;font-weight:850;letter-spacing:-.035em;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}.hud-stat strong span{font-size:11px;font-weight:650;color:var(--muted);letter-spacing:0}
+
+
 
 
 .engine-warning{padding:8px 10px;background:#74452c;color:#fff2c4;font-size:13px;font-weight:800;text-align:center;border-top:1px solid #e28a4e}.engine-warning.danger-warning{background:#9b3740;color:#fff4f4;border-color:#e7767e}
-.driving .prompt{min-height:71px;gap:2px}
+.driving .prompt{min-height:0;gap:4px;min-width:0}
 .driving .prompt h1{font-size:clamp(28px,8.5vw,38px)}
 .driving .eyebrow{font-size:11px}
 .driving .feedback{font-size:13px;min-height:17px;max-width:100%;line-height:1.25}
-.driving .pattern-card{min-height:0;padding:3px 5px 7px;flex:1}
-.driving #pattern{width:min(100%,302px);max-height:34dvh}
+.driving .pattern-card{min-height:0;padding:3px 5px 7px;flex:1 0 auto}
+.driving #pattern{width:min(100%,302px);max-height:34dvh;flex-shrink:0}
 
 
 .driving .controls button{min-height:46px;padding:10px;font-size:15px}
 .driving footer{font-size:11px}
 .driving .pattern-card{min-height:190px}
 .drive-stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.drive-stats-grid div{background:#26313a;border:1px solid var(--border);padding:10px;border-radius:11px}.drive-stats-grid span{font-size:13px;color:var(--muted);display:block}.drive-stats-grid strong{font-size:23px;display:block;line-height:1.2;margin-top:3px;font-variant-numeric:tabular-nums}
-@media(max-height:750px){#game.driving{gap:6px}.driving #pattern{max-height:29dvh;width:min(100%,270px)}.driving .pattern-card{min-height:164px}.driving .prompt{min-height:63px}.drive-hud{padding:6px 9px}.driving .scoreboard{padding:5px 10px}.driving .scoreboard strong{font-size:23px}.driving #restart{min-height:36px;padding:7px 10px}.driving footer{font-size:11px}}
+@media(max-height:750px){#game.driving{gap:6px}.driving #pattern{max-height:29dvh;width:min(100%,270px)}.driving .pattern-card{min-height:164px}.drive-hud{padding:6px 9px}.driving .scoreboard{padding:5px 10px}.driving .scoreboard strong{font-size:23px}.driving #restart{min-height:36px;padding:7px 10px}.driving footer{font-size:11px}}
 
 .history-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}.history-row:last-child{border:0}.history-outcome{font-size:13px;text-align:right;font-weight:750;white-space:nowrap;color:var(--muted)}.history-outcome.good{color:var(--green)}.history-outcome.bad{color:var(--red)}.segmented button{white-space:nowrap;font-size:clamp(12px,3.8vw,15px)}
 
@@ -87,14 +87,23 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 
 /* Compact instrument cluster, clear of the moving car and road. */
 .home-button{width:44px;height:44px;padding:0}.home-button svg{width:22px;height:22px}
-.drive-hud{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:1px 12px 4px}
-.instrument{display:flex;justify-content:center;min-width:0}.dial{display:block;width:min(100%,132px);height:auto;max-height:95px;overflow:visible}
+.drive-hud{display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,1.15fr) minmax(0,1fr);align-items:center;gap:4px;padding:2px 7px}
+.instrument{display:flex;justify-content:center;min-width:0}.dial{display:block;width:min(100%,146px);height:auto;max-height:106px;overflow:visible}
 .dial-arc{fill:none;stroke-width:5;stroke-linecap:butt}.dial-tick{fill:none;stroke:#8798a4;stroke-width:1}.dial-tick.major{stroke:#e3edf4;stroke-width:1.4}
 .dial text{text-anchor:middle;fill:#dce5ec;font-family:inherit;font-weight:750}.dial-tick-label{font-size:8px;dominant-baseline:central}.dial-value{font-size:17px;fill:#f6f8fb!important;font-variant-numeric:tabular-nums}.dial-unit{font-size:8px;fill:#afbdc6!important;font-weight:650}.dial-needle{stroke:#fff3d6;stroke-width:2.3;stroke-linecap:round}.dial-pivot{fill:#f1f5f7;stroke:#17222c;stroke-width:1}
-.drive-center{display:flex;align-items:center;justify-content:center;gap:11px;text-align:center}.drive-center .hud-stat small{font-size:10px}.drive-center .hud-stat strong{font-size:20px}
 .hearts{position:absolute;top:8px;left:8px;z-index:2;width:min(51%,188px);display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:2px;padding:6px 5px;background:#10212bcc;border:1px solid #ffffff38;border-radius:9px;pointer-events:none}
 .heart{width:100%;height:auto;display:block;fill:#f76170;stroke:#ffdce0;stroke-width:.8;filter:drop-shadow(0 1px 1px #0009)}.heart.empty{fill:#4b424c;stroke:#786d7e;filter:none}
 .hearts.damaged{animation:heart-damage .4s ease-out}@keyframes heart-damage{0%,30%{background:#9d3444;transform:scale(1.04)}100%{background:#10212bcc;transform:scale(1)}}
-@media(max-width:355px){.hearts{width:46%;gap:1px;padding:6px 3px}.drive-center{gap:7px}.drive-hud{padding-inline:7px}}
-@media(max-height:750px){.drive-hud{padding:1px 8px 3px}.dial{max-height:83px}}
+@media(max-width:355px){.hearts{width:46%;gap:1px;padding:6px 3px}.drive-hud{padding-inline:7px}}
+@media(max-height:750px){.drive-hud{padding:1px 8px 3px}.dial{max-height:91px}#roadCanvas{height:clamp(118px,23.6dvh,177px)}}
 @media(prefers-reduced-motion:reduce){.hearts.damaged{animation:none}}
+
+/* One instrument cluster: tachometer, large gear prompt, speedometer. */
+#game.driving{padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right))}
+.drive-center{min-width:0;display:flex;align-items:center;justify-content:center}
+.driving .drive-center .prompt h1{line-height:1.05;overflow-wrap:normal}
+.drive-status{display:grid;align-items:center;min-height:30px;background:#1c252d;border-top:1px solid #36434b}
+.drive-status>div{grid-area:1/1;padding:2px 7px;min-width:0;text-align:center}
+.drive-status .feedback{font-size:12px;line-height:1.2;min-height:0}
+.drive-status .engine-warning{font-size:12px;line-height:1.2;min-height:30px;display:flex;align-items:center;justify-content:center;border-top:0}
+@media(max-width:355px){.drive-hud{gap:2px;padding-inline:3px}.driving .drive-center .prompt h1{font-size:28px}}
