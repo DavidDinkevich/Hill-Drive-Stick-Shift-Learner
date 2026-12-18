@@ -44,7 +44,7 @@ test('guided drives tolerate a realistic reaction delay on seeded courses', () =
       }
     }
     assert.ok(shifts > 10);
-    assert.ok(car.hearts>=8, 'reasonable reaction delay should leave most hearts intact');
+    assert.ok(car.hearts>0, 'a 1.5 second reaction delay should survive five minutes, despite orange-zone costs');
   }
 });
 
@@ -233,18 +233,46 @@ test('reverse cannot engage in hill drive, from rest or while moving', () => {
   }
 });
 
-test('engine health starts at ten and idle neutral and orange-zone shifts are safe',()=>{
+test('idle neutral, a normal launch and green-zone shifts stay free; orange shifts cost half a heart',()=>{
  const d=drive.create(1);
  for(let i=0;i<1000;i++)drive.tick(d,.05);
  assert.equal(d.hearts,10);
  assert.equal(drive.attemptShift(d,'1','1').damage,0);
  d.v=17.5;drive.shift(d,'2');
  assert.equal(drive.rpmZone(d.rpm),'orange');
- assert.equal(drive.attemptShift(d,'3','3').damage,0);
+ assert.deepEqual(drive.attemptShift(d,'3','3'),{valid:true,damage:.5,cause:'orangeShift'});
  d.v=20;drive.shift(d,'5');
  assert.equal(drive.rpmZone(d.rpm),'orange');
- assert.equal(drive.attemptShift(d,'4','4').damage,0);
+ assert.equal(drive.attemptShift(d,'4','4').damage,.5);
+ assert.equal(d.hearts,9);
+ d.v=20;drive.shift(d,'4');
+ assert.equal(drive.rpmZone(d.rpm),'green');
+ assert.equal(drive.attemptShift(d,'5','5').damage,0,'landing in orange is allowed when the shift starts in green');
+ assert.equal(d.hearts,9);
+});
+
+test('orange RPM alone does not drain health, and red or a wrong gear overrides orange',()=>{
+ const d=drive.create(7);
+ d.v=17.5;drive.shift(d,'2');
+ // Set terrain at the equilibrium grade so speed and orange RPM stay steady.
+ const f=drive.forces('2',d.v,0),grade=f.net/(1380*9.81);
+ d.terrain={sample:x=>({height:x*grade,grade})};
+ for(let i=0;i<200;i++)drive.tick(d,.05);
+ assert.equal(drive.rpmZone(d.rpm),'orange');
  assert.equal(d.hearts,10);
+ assert.equal(drive.attemptShift(d,'3','4').damage,1);
+ d.v=17.5;drive.shift(d,'2');
+ assert.equal(drive.attemptShift(d,'1','1').damage,1,'landing in red overrides the orange half-heart cost');
+ assert.equal(d.hearts,8);
+});
+
+test('halves can finish a run and are clamped at zero',()=>{
+ const d=drive.create(3);
+ d.hearts=.5;d.v=17.5;drive.shift(d,'2');
+ assert.equal(drive.attemptShift(d,'3','3').damage,.5);
+ assert.equal(d.hearts,0);assert.equal(d.failure,'orangeShift');
+ assert.equal(d.failureCause,'hearts');
+ assert.equal(drive.attemptShift(d,'4','4').damage,0);
 });
 
 test('red-zone shifts and incorrect gear selections cost exactly one heart each',()=>{

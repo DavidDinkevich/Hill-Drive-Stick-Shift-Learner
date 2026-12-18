@@ -107,3 +107,5 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 .drive-status .feedback{font-size:12px;line-height:1.2;min-height:0}
 .drive-status .engine-warning{font-size:12px;line-height:1.2;min-height:30px;display:flex;align-items:center;justify-content:center;border-top:0}
 @media(max-width:355px){.drive-hud{gap:2px;padding-inline:3px}.driving .drive-center .prompt h1{font-size:28px}}
+
+.feedback.caution{color:#eab86b}

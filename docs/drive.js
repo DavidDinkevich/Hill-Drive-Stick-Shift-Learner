@@ -82,12 +82,12 @@ function redCause(d){
  if(d.launchBog||d.rpm<LOW_REDLINE)return 'stall';
  return d.rpm>REDLINE?'overrev':null;
 }
-function loseHeart(d,cause){
+function loseHeart(d,cause,amount=1){
  if(d.failure)return 0;
- d.hearts=Math.max(0,d.hearts-1);
+ d.hearts=Math.max(0,d.hearts-amount);
  d.damageSerial++;d.lastDamageCause=cause;
  if(d.hearts===0){d.failure=cause;d.failureCause='hearts'}
- return 1;
+ return amount;
 }
 function accumulateRedDamage(d,dt){
  const cause=redCause(d);
@@ -117,14 +117,16 @@ function shift(d,gear){
  d.gear=gear;d.sinceShift=0;d.struggleTime=0;d.struggleStartV=d.v;d.rpm=d.launchBog?previousRPM:after.rpm;
  d.impact={from,to:gear,before,after,time:d.time,speed:d.v};d.accel=after.accel;return true;
 }
-// A shift is assessed at both ends, but costs at most one heart. Orange
-// is usable, and a normal first-gear launch from neutral is always free.
+// Red RPM is assessed at both ends, while orange costs half a heart
+// only when the shift starts there. A wrong gear always costs one heart.
+// A normal first-gear launch from neutral is always free.
 function attemptShift(d,gear,expected){
  if(d.failure)return {valid:false,damage:0,cause:null};
- const before=redCause(d), valid=shift(d,gear);
+ const before=redCause(d), orange=!d.stalled&&d.gear!=='N'&&rpmZone(d.rpm)==='orange';
+ const valid=shift(d,gear);
  const wrong=!valid||(expected&&gear!==expected);
- const after=redCause(d), cause=wrong?'shiftDamage':before||after;
- const damage=cause?loseHeart(d,cause):0;
+ const after=redCause(d), cause=wrong?'shiftDamage':before||after||(orange?'orangeShift':null);
+ const damage=cause?loseHeart(d,cause,cause==='orangeShift'?.5:1):0;
  if(!after)d.redExposure=0;
  return {valid,damage,cause:cause||null};
 }
@@ -172,15 +174,25 @@ function recommendation(d){
  if(g>1 && rawRPM(d.gear,v)<1150){
   return {gear:v<4?'1':String(g-1),reason:'RPM is too low — shift down to prevent a stall.'};
  }
- if(g<5&&r>4500&&(grade<.035||r>5250||acceleration(String(g+1),v,grade)>.15)){
-  let higher=g+1;
-  if(r>REDLINE)while(higher<5&&rawRPM(String(higher),v)>4400)higher++;
-  return {gear:String(higher),reason:'High RPM: the engine is running out of useful revs.'};
+ // Give an upshift prompt while still green, with enough headroom for
+ // a finger gesture. A higher gear must already be usable at this speed.
+ if(g<5&&d.sinceShift>.55){
+  const higher=String(g+1),nextRpm=rawRPM(higher,v),nextAccel=acceleration(higher,v,grade);
+  const threshold=g===1?2700:g===2?2850:g===3?3000:3400;
+  const upcomingGrade=d.terrain.sample(d.x+Math.max(12,v*1.5)).grade;
+  const approachingCrest=upcomingGrade<grade-.008&&nextAccel>-1.6;
+  const safe=nextRpm>=1500&&(nextAccel>-.20||grade<.028||approachingCrest);
+  if(r>threshold&&safe&&d.accel>0)return {gear:higher,reason:'Increasing RPM — shift up before the orange zone.'};
+  if(r>4500&&(grade<.035||r>5250||nextAccel>.15)){
+   let target=g+1;
+   if(r>REDLINE)while(target<5&&rawRPM(String(target),v)>4400)target++;
+   return {gear:String(target),reason:'High RPM: shift up.'};
+  }
  }
  if(d.sinceShift<2.2)return null;
  if(g>1){
    const struggling=d.struggleTime>1.15&&(d.struggleStartV-v)*3.6>4;
-   const lowRpm=r<1450;
+   const lowRpm=r<1720&&d.accel<.1;
    if(struggling||lowRpm){
     const current=forces(d.gear,v,grade);
     const candidates=[];
@@ -192,14 +204,6 @@ function recommendation(d){
     // otherwise the gear with the strongest safe pulling effort.
     const best=candidates.find(q=>q.accel>.35)||candidates.sort((a,b)=>b.accel-a.accel).find(q=>q.accel>.18||lowRpm);
     if(best)return {gear:best.gear,reason:struggling?'The hill is winning — shift down for stronger pulling force.':'Low RPM — shift down to give the engine more pull.'};
-   }
- }
- if(g<5){
-   const higher=String(g+1),aHigher=acceleration(higher,v,grade);
-   const threshold=g===4?3900:g===3?3550:3800;
-   const cruisingUp=g===4&&grade<.028&&r>threshold;
-   if(r>threshold&&rawRPM(higher,v)>1450&&(aHigher>-.18||cruisingUp)){
-    return {gear:higher,reason:'More speed needs a higher gear to keep RPM under control.'};
    }
  }
  return null;

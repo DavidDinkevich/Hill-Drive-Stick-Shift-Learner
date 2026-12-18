@@ -58,7 +58,12 @@ for(let i=0;i<D.MAX_HEARTS;i++){
  const heart=document.createElementNS(SVG,'svg'),shape=document.createElementNS(SVG,'path');
  heart.setAttribute('class','heart');heart.setAttribute('viewBox','0 0 24 24');heart.setAttribute('aria-hidden','true');
  shape.setAttribute('d','M12 21 3.7 13C-3 6.1 5.8-1.1 12 5.9 18.2-1.1 27 6.1 20.3 13Z');
- heart.append(shape);el('hearts').append(heart);heartIcons.push(heart);
+ const defs=document.createElementNS(SVG,'defs'),gradient=document.createElementNS(SVG,'linearGradient');
+ gradient.setAttribute('id','heart-half-'+i);
+ for(const [offset,color] of [['0%','#f76170'],['50%','#f76170'],['50%','#4b424c'],['100%','#4b424c']]){
+  const stop=document.createElementNS(SVG,'stop');stop.setAttribute('offset',offset);stop.setAttribute('stop-color',color);gradient.append(stop);
+ }
+ defs.append(gradient);heart.append(defs,shape);el('hearts').append(heart);heartIcons.push(heart);
 }
 for(const gear of gears){
  const p=positions[gear], group=document.createElementNS(SVG,'g'), circle=document.createElementNS(SVG,'circle'), label=document.createElementNS(SVG,'text');
@@ -174,7 +179,7 @@ function driveAnswer(actual){
  // Trigger from the shift gesture itself for mobile audio autoplay policies.
  if(valid&&s.drive.launchBog&&!wasBogging)playEngine(true);
  if(valid&&(wasBogging||wasStalled)&&!s.drive.launchBog){stopStallSound();if(soundEnabled)playEngine(true)}
- if(damage)showShiftReaction({kind:'wrong',text:(cause==='shiftDamage'?reaction.text:'Red zone')+' · −1 ♥'});
+ if(damage)showShiftReaction({kind:damage===.5?'early':'wrong',text:(cause==='shiftDamage'?reaction.text:cause==='orangeShift'?'Orange zone':'Red zone')+' · −'+(damage===.5?'½':'1')+' ♥'});
  else showShiftReaction(reaction);
  // A voluntary shift while holding is an experiment, not a failed guided shift.
  if(!expected){
@@ -190,7 +195,7 @@ function driveAnswer(actual){
  if(s.drive.failure){engineFailure(s);return}
  if(correct){
    if(s.mode==='teacher'){advance();return}
-   s.state='success';s.feedback=damage?'Correct gear · −1 heart':'Correct!';s.feedbackType=damage?'bad':'ok';renderGame();
+   s.state='success';s.feedback=damage?'Correct gear · −'+(damage===.5?'½':'1')+' heart':'Correct!';s.feedbackType=damage===1?'bad':damage===.5?'caution':'ok';renderGame();
    timer=setTimeout(()=>{timer=null;if(session===s&&s.state==='success')advance()},400);
  }else{
    s.streak=0;
@@ -354,7 +359,7 @@ function renderHistory(entries,period,legacy){
    momentLabel(time)+' · '+(diff==='drive'?'Hill Drive'+(mode==='teacher'?' (legacy teacher)':''):titleCase(mode)+' · '+difficultyNames[diff]));
   let description,status;
   if(kind==='answer'){description=from+' → '+target;status=correct?'✓ Correct':'× '+(actual==='?'?'Missed':'Selected '+actual);}
-  else if(kind==='failure'){description=actual==='shiftDamage'?'Game over · incorrect shift':'Engine '+(actual==='stall'?'stalled':'over-rev');status='Game over'}
+  else if(kind==='failure'){description=actual==='shiftDamage'?'Game over · incorrect shift':actual==='orangeShift'?'Game over · orange-zone shift':'Engine '+(actual==='stall'?'stalled':'over-rev');status='Game over'}
   else if(kind==='stall'){description='Engine stalled';status='Recovered'}
   else {description=from+' → '+actual;status=kind==='free'?'Free shift':'Blocked'}
   body.append(create('strong','',description),meta);
@@ -491,7 +496,12 @@ function renderDriveHUD(drawScene=true){
  const health=el('hearts');
  if(health.getAttribute('aria-valuenow')!==String(d.hearts)){
   health.setAttribute('aria-valuenow',d.hearts);health.setAttribute('aria-valuetext',d.hearts+' of '+D.MAX_HEARTS+' hearts');
-  heartIcons.forEach((heart,i)=>heart.classList.toggle('empty',i>=d.hearts));
+  heartIcons.forEach((heart,i)=>{
+   const remaining=d.hearts-i,shape=heart.lastElementChild;
+   heart.classList.toggle('empty',remaining<=0);
+   if(remaining===.5)shape.setAttribute('fill','url(#heart-half-'+i+')');
+   else shape.removeAttribute('fill');
+  });
   health.classList.remove('damaged');
   if(d.hearts<D.MAX_HEARTS){void health.offsetWidth;health.classList.add('damaged')}
  }
