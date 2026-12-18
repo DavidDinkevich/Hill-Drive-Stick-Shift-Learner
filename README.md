@@ -9,12 +9,12 @@ Clone the repository, then serve the source directory with Python 3:
 ```sh
 git clone https://github.com/DavidDinkevich/Hill-Drive-Stick-Shift-Learner.git
 cd Hill-Drive-Stick-Shift-Learner
-python3 -m http.server 8000 --directory dist
+python3 -m http.server 8000 --directory docs
 ```
 
 Open [http://localhost:8000](http://localhost:8000). A local HTTP server is recommended rather than opening the HTML with a file URL, because the audio and offline cache use browser APIs.
 
-For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the server is running. To make the app installable as a progressive web app (PWA) or cache it offline, host the contents of `dist/` on any static HTTPS host. Then use the browser's Add to Home Screen or Install option, where available. Sound starts only after interaction, due to mobile browser policies.
+For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the server is running. To make the app installable as a progressive web app (PWA) or cache it offline, host the contents of `docs/` on any static HTTPS host. Then use the browser's Add to Home Screen or Install option, where available. Sound starts only after interaction, due to mobile browser policies.
 
 ## Features
 
@@ -28,16 +28,16 @@ For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the s
 
 | Path | Purpose |
 | --- | --- |
-| `dist/index.html` | App structure and controls |
-| `dist/style.css` | Responsive layout and theme |
-| `dist/engine.js` | H-pattern gesture logic, gear selection, and statistics |
-| `dist/drive.js` | Procedural terrain, simulated vehicle dynamics, recommendations, and Canvas renderer |
-| `dist/app.js` | UI, game state, audio, pointer input, and persistence |
-| `dist/manifest.webmanifest`, `dist/sw.js` | PWA metadata and offline caching |
-| `dist/*.png`, `dist/engine-loop-v2.wav` | Included icons and engine audio asset |
+| `docs/index.html` | App structure and controls |
+| `docs/style.css` | Responsive layout and theme |
+| `docs/engine.js` | H-pattern gesture logic, gear selection, and statistics |
+| `docs/drive.js` | Procedural terrain, simulated vehicle dynamics, recommendations, and Canvas renderer |
+| `docs/app.js` | UI, game state, audio, pointer input, and persistence |
+| `docs/manifest.webmanifest`, `docs/sw.js` | PWA metadata and offline caching |
+| `docs/*.png`, `docs/engine-loop-v2.wav` | Included icons and engine audio asset |
 | `tests/` | Deterministic smoke and regression tests |
 
-Despite its name, `dist/` contains the original, editable source files: no compiler or bundler generates them. All required assets are checked in, so the current game runs from this repository without network dependencies.
+`docs/` contains the original, editable source files and is also the GitHub Pages publishing directory: no compiler or bundler generates them. All required assets are checked in, so the current game runs from this repository without network dependencies.
 
 ## Tests
 
@@ -53,8 +53,8 @@ The tests cover gear selection, continuous H-pattern gestures, statistics, terra
 
 Hill drive deliberately exaggerates vehicle acceleration and grades for learning. It is an arcade simulation, not a calibrated model of a real vehicle. It does not simulate clutch or brake control, nor replace supervised driving lessons. Practice while parked, with the engine off.
 
-The app uses browser-local storage; scores are scoped to the current browser and site origin. They are not included in this repository.
+The app uses browser-local storage; scores are scoped to the current browser and site origin. They are not included in this repository. Code updates preserve existing stats when the storage keys and data format remain compatible.
 
 ## Deployment
 
-Serve `dist/` as the web root on a static host. No platform-specific hosting configuration is necessary. If you change the asset list, update the service worker's cache version and precache list in `dist/sw.js`.
+GitHub Pages publishes directly from the `main` branch, using the `/docs` directory as its web root. Once Pages is enabled in repository settings, pushes to `main` automatically publish the game at https://daviddinkevich.github.io/Hill-Drive-Stick-Shift-Learner/. The `.nojekyll` file makes this a plain static site. You can also serve `docs/` as the web root on any static HTTPS host. If you change the asset list, update the service worker's cache version and precache list in `docs/sw.js`.

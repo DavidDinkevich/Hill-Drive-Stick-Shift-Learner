@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const engine = require('../dist/engine.js');
+const engine = require('../docs/engine.js');
 const { gears, positions } = engine;
 
 test('random practice never asks for the current gear', () => {

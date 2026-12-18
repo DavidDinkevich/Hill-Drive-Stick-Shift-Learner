@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const drive = require('../dist/drive.js');
+const drive = require('../docs/drive.js');
 
 test('terrain is deterministic for a given seed', () => {
   const a = drive.makeTerrain(1234);
