@@ -9,24 +9,33 @@ function makeTerrain(seed){
  const rng=random(seed), segments=[];
  let end=0,height=0,grade=0;
  function push(length,nextGrade){segments.push({start:end,length,h:height,g0:grade,g1:nextGrade});height+=length*(grade+nextGrade)/2;end+=length;grade=nextGrade}
- // Begin gently, then alternate real grades on a short hill cycle so the
- // driver never stays cruising in fifth for an extended stretch.
- push(180,.008);push(100,.016);
+ // Start with a runway for the learner to see the higher cruising speed of
+ // fifth gear. Regular climbs are sustained; every third hill steepens into
+ // a longer climb that cannot simply be coasted over in a high gear.
+ push(165,.005);push(190,.008);
  let hillNumber=0;
  function hill(){
-   hillNumber++;const steep=hillNumber%4===0;
-   const up=steep ? .128+rng()*.018 : .080+rng()*.026, down=-.105-rng()*.045;
-   push(60+rng()*28,up);
-   push(steep?100+rng()*42:60+rng()*42,up*.96);
-   push(45+rng()*25,down);
-   push(44+rng()*30,down*.85);
-   push(35+rng()*24,.005+rng()*.015);
+   hillNumber++;const steep=hillNumber%3===0;
+   const up=steep ? .148+rng()*.026 : .088+rng()*.032, down=-.105-rng()*.045;
+   push(75+rng()*35,steep? .095+rng()*.018 : up);
+   if(steep)push(75+rng()*40,.102+rng()*.012);
+   push(steep?85+rng()*45:115+rng()*55,up);
+   if(steep)push(185+rng()*95,up*.97);
+   push(55+rng()*34,down);
+   push(steep?100+rng()*45:72+rng()*34,down*.85);
+   push(45+rng()*28,.005+rng()*.012);
+   push(65+rng()*38,.004+rng()*.008);
  }
  hill();
  function extend(x){while(end<x+310)hill()}
  function sample(x){
    if(x<0)return {height:0,grade:0};
-   extend(x);const s=segments.find(q=>x<=q.start+q.length)||segments.at(-1), t=clamp((x-s.start)/s.length,0,1);
+   extend(x);
+   // Binary search stays inexpensive even after long drives, when the road
+   // renderer samples dozens of distant points every animation frame.
+   let lo=0,hi=segments.length-1;
+   while(lo<hi){const mid=(lo+hi)>>>1;if(x<=segments[mid].start+segments[mid].length)hi=mid;else lo=mid+1;}
+   const s=segments[lo], t=clamp((x-s.start)/s.length,0,1);
    // Integrate a smooth grade interpolation, ensuring terrain and physics agree.
    return {height:s.h+s.length*(s.g0*t+(s.g1-s.g0)*(t*t*t-.5*t*t*t*t)),grade:lerp(s.g0,s.g1,smooth(t))};
  }
@@ -38,10 +47,11 @@ function torqueAt(r){
  if(r<850)return 26;
  if(r<1500)return lerp(26,132,(r-850)/650);
  if(r<2400)return lerp(132,180,(r-1500)/900);
- if(r<4000)return 180;
- if(r<4600)return lerp(180,165,(r-4000)/600);
- if(r<5100)return lerp(165,100,(r-4600)/500);
- if(r<6500)return lerp(100,18,(r-5100)/1400);
+ if(r<4200)return 180;
+ if(r<4500)return lerp(180,135,(r-4200)/300);
+ if(r<4800)return lerp(135,75,(r-4500)/300);
+ if(r<5100)return lerp(75,32,(r-4800)/300);
+ if(r<6500)return lerp(32,8,(r-5100)/1400);
  return 8;
 }
 // Longitudinal forces. This arcade-style trainer deliberately exaggerates
@@ -51,7 +61,9 @@ function forces(gear,v,grade){
  const throttle=.92;
  const pull=ratios[gear]?torqueAt(r)*throttle*ratios[gear]*4.1*.89/.31:0;
  const gravity=mass*9.81*grade,rolling=155+0.34*v*v;
- const limiter=Math.max(0,v-26.7)*1500;
+ // A soft arcade safety governor above 134 km/h, not a common 100 km/h
+ // ceiling that would mask differences between fourth and fifth gears.
+ const limiter=Math.max(0,v-37.3)*1250;
  const assist=Math.max(0,-gravity),resistance=rolling+Math.max(0,gravity)+limiter;
  const drive=pull+assist,net=drive-resistance;
  const accel=clamp(net/mass*3.8,-5.2,4.5);
@@ -78,7 +90,7 @@ function tick(d,dt){
   if(d.struggleTime===0)d.struggleStartV=d.v;
   d.struggleTime+=dt;
  }else {d.struggleTime=0;d.struggleStartV=d.v;}
- d.v=clamp(d.v+d.accel*dt,0,40);d.x+=d.v*dt;
+ d.v=clamp(d.v+d.accel*dt,0,44);d.x+=d.v*dt;
  d.rpm=rpm(d.gear,d.v);
  if(d.rpm>REDLINE&&d.gear!=='N'){d.overrev+=dt}else{d.overrev=Math.max(0,d.overrev-dt*2.8)}
  const tooLow=Number(d.gear)>=2&&rawRPM(d.gear,d.v)<930&&d.v<4;
@@ -97,7 +109,7 @@ function recommendation(d){
  if(g>1 && rawRPM(d.gear,v)<1150){
   return {gear:v<4?'1':String(g-1),reason:'RPM is too low — shift down to prevent a stall.'};
  }
- if(g<5&&r>4500){
+ if(g<5&&r>4500&&(grade<.035||r>5250||acceleration(String(g+1),v,grade)>.15)){
   let higher=g+1;
   if(r>REDLINE)while(higher<5&&rawRPM(String(higher),v)>4400)higher++;
   return {gear:String(higher),reason:'High RPM: the engine is running out of useful revs.'};
@@ -111,17 +123,17 @@ function recommendation(d){
     const candidates=[];
     for(let lower=g-1;lower>=1;lower--){
       const candidate=forces(String(lower),v,grade);
-      if(candidate.rpm<4550&&candidate.accel>current.accel+.20)candidates.push({gear:String(lower),...candidate});
+      if(candidate.rpm<4300&&candidate.accel>current.accel+.20)candidates.push({gear:String(lower),...candidate});
     }
     // Prefer the smallest downshift that restores positive acceleration, or
     // otherwise the gear with the strongest safe pulling effort.
-    const best=candidates.find(q=>q.accel>.6)||candidates.sort((a,b)=>b.accel-a.accel)[0];
+    const best=candidates.find(q=>q.accel>.35)||candidates.sort((a,b)=>b.accel-a.accel).find(q=>q.accel>.18||lowRpm);
     if(best)return {gear:best.gear,reason:struggling?'The hill is winning — shift down for stronger pulling force.':'Low RPM — shift down to give the engine more pull.'};
    }
  }
  if(g<5){
    const higher=String(g+1),aHigher=acceleration(higher,v,grade);
-   const threshold=g===4?3550:g===3?3550:3800;
+   const threshold=g===4?3900:g===3?3550:3800;
    const cruisingUp=g===4&&grade<.028&&r>threshold;
    if(r>threshold&&rawRPM(higher,v)>1450&&(aHigher>-.18||cruisingUp)){
     return {gear:higher,reason:'More speed needs a higher gear to keep RPM under control.'};
@@ -136,30 +148,44 @@ function warning(d){
  if(Number(d.gear)>=2&&d.rpm<1150)return {type:'caution',label:'Low RPM · shift down'};
  return null;
 }
+// Nonlinear side-view projection: large, readable world-space displacement
+// under the tires, compressed distant lookahead. Unlike foreground-only
+// parallax, road markings and hills themselves genuinely pass the car faster.
+function roadProjection(w){
+ const near=w/50,far=w/280,reach=14;
+ const project=delta=>{
+  const a=Math.abs(delta);
+  return Math.sign(delta)*(far*a+(near-far)*reach*a/(reach+a));
+ };
+ const unproject=pixel=>{
+  const a=Math.abs(pixel),b=near*reach-a;
+  return Math.sign(pixel)*(Math.sqrt(b*b+4*far*a*reach)-b)/(2*far);
+ };
+ const localScale=delta=>far+(near-far)*(reach/(reach+Math.abs(delta)))**2;
+ const averageScale=delta=>Math.abs(delta)<.00001?near:project(delta)/delta;
+ return {near,far,project,unproject,localScale,averageScale};
+}
 // Smooth follow camera. The target moves forward when the car pulls strongly
 // and back as it loses speed. The car remains a world-space object; the camera
 // never jumps backwards or changes the underlying traveled distance.
 function cameraFrame(d,w,h,scale,exaggeration){
  const at=d.terrain.sample(d.x);
- const speed=clamp(d.v/27,0,1), pull=clamp(d.accel/4.5,-1,1)*clamp(d.v/7,0,1);
- const target=w*clamp(.19+.15*speed+.07*pull,.14,.43);
+ const speed=clamp(d.v/37,0,1), pull=clamp(d.accel/4.5,-1,1)*clamp(d.v/7,0,1);
+ const target=w*clamp(.17+.135*speed+.075*pull,.14,.39);
  if(!d.camera||d.camera.width!==w||d.camera.height!==h){
   d.camera={left:d.x-target/scale,elev:at.height,width:w,height:h,time:d.time};
  }
  const cam=d.camera,dt=clamp(d.time-cam.time,0,.15);cam.time=d.time;
  if(dt>0){
   const wanted=d.x-target/scale;
-  cam.left=Math.max(cam.left,lerp(cam.left,wanted,1-Math.exp(-dt*4.4)),d.x-w*.53/scale);
-  cam.elev=lerp(cam.elev,at.height,1-Math.exp(-dt*1.4));
+  cam.left=Math.max(cam.left,lerp(cam.left,wanted,1-Math.exp(-dt*6.8)),d.x-w*.49/scale);
+  cam.elev=lerp(cam.elev,at.height,1-Math.exp(-dt*2.5));
  }
- cam.elev=clamp(cam.elev,at.height-h*.30/(scale*exaggeration),at.height+h*.14/(scale*exaggeration));
+ cam.elev=clamp(cam.elev,at.height-h*.085/(scale*exaggeration),at.height+h*.085/(scale*exaggeration));
  const anchor=(d.x-cam.left)*scale;
- // Near-field objects move much faster than the road; the extra displacement
- // is proportional to actual traveled distance, not an invented speed jump.
- const layer=(factor)=>scale*(cam.left+(factor-1)*d.x);
- return {at,cam,anchor,layer};
+ return {at,cam,anchor};
 }
-const api={makeTerrain,create,shift,tick,recommendation,warning,rawRPM,rpm,forces,acceleration,cameraFrame,GRACE,REDLINE};
+const api={makeTerrain,create,shift,tick,recommendation,warning,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return}
 root.HillDrive=api;
 
@@ -172,16 +198,25 @@ function render(canvas,d){
  const dp=Math.min(2,window.devicePixelRatio||1);
  if(canvas.width!==Math.round(w*dp)||canvas.height!==Math.round(h*dp)){canvas.width=Math.round(w*dp);canvas.height=Math.round(h*dp)}
  const c=canvas.getContext('2d');c.setTransform(dp,0,0,dp,0,0);c.clearRect(0,0,w,h);
- const scale=Math.max(1.0,w/225),exaggeration=3.05,base=h*.64;
- const {at,cam,anchor,layer}=cameraFrame(d,w,h,scale,exaggeration);
- const xToWorld=x=>cam.left+x/scale,ground=x=>base-(d.terrain.sample(xToWorld(x)).height-cam.elev)*scale*exaggeration;
+ const projection=roadProjection(w),scale=projection.near,exaggeration=2.5;
+ const {at,cam,anchor}=cameraFrame(d,w,h,scale,exaggeration);
+ const base=h*(.56+.12*clamp(at.grade/.13,-1,1));
+ const sceneryScale=w/225;
+ const layer=factor=>sceneryScale*(cam.left+(factor-1)*d.x);
+ const roadX=world=>anchor+projection.project(world-d.x);
+ const xToWorld=x=>d.x+projection.unproject(x-anchor);
+ const carGroundY=base+(cam.elev-at.height)*scale*exaggeration;
+ const worldGround=world=>carGroundY-(d.terrain.sample(world).height-at.height)*projection.averageScale(world-d.x)*exaggeration;
+ const groundCache=new Map();
+ const ground=x=>{if(!groundCache.has(x))groundCache.set(x,worldGround(xToWorld(x)));return groundCache.get(x)};
+ const roadDepth=world=>.46+.54*Math.sqrt(projection.localScale(world-d.x)/scale);
  const sky=c.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#8cccf1');sky.addColorStop(1,'#e2f4ef');c.fillStyle=sky;c.fillRect(0,0,w,h);
  c.fillStyle='#fff2b8';c.beginPath();c.arc(w*.82,h*.21,Math.min(21,h*.115),0,Math.PI*2);c.fill();
 
  // Slow distant layers; use very different rates and silhouettes, so the eye
  // can judge motion even though the camera follows a moving car.
  function hills(color,baseline,amplitude,freq,parallax){
-  const offset=cam.left*scale*parallax;
+  const offset=cam.left*sceneryScale*parallax;
   c.beginPath();c.moveTo(0,h);
   for(let x=0;x<=w+6;x+=6){const q=x+offset;c.lineTo(x,h*baseline+(Math.sin(q*freq)+.37*Math.sin(q*freq*1.87+2))*h*amplitude)}
   c.lineTo(w,h);c.closePath();c.fillStyle=color;c.fill();
@@ -190,7 +225,7 @@ function render(canvas,d){
  hills('#84bdaf',.57,.10,.010,.19);
  hills('#60a784',.70,.095,.016,.40);
  c.globalAlpha=.76;c.fillStyle='#fff';
- const cloudOffset=cam.left*scale*.025;
+ const cloudOffset=cam.left*sceneryScale*.025;
  for(let i=0;i<4;i++){
   const x=((i*148-cloudOffset)%(w+175)+w+175)%(w+175)-65,y=19+(i%2)*16;
   c.beginPath();c.ellipse(x,y,27,7.5,0,0,7);c.ellipse(x-13,y+2,16,6,0,0,7);c.ellipse(x+11,y+1,18,7,0,0,7);c.fill();
@@ -208,40 +243,61 @@ function render(canvas,d){
  }
  // Far trees and road-level foliage are separate planes, with different
  // size and contrast.
- objects(cam.left*scale*.48,37,(x,i)=>{
+ objects(cam.left*sceneryScale*.48,37,(x,i)=>{
   const y=Math.min(ground(x)-6,h*(.60+hash(i+59)*.07)),t=9+hash(i+7)*11;
   c.fillStyle='#48876e';c.beginPath();c.moveTo(x-t*.36,y);c.lineTo(x,y-t);c.lineTo(x+t*.36,y);c.fill();
  });
- objects(cam.left*scale,52,(x,i)=>{
-  const y=ground(x)+2,t=17+hash(i+8)*17;
-  c.fillStyle='#67573a';c.fillRect(x-2.2,y-t*.43,4.4,t*.44);
+ // Ground-level objects are anchored to real terrain meters. Their
+ // displacement grows smoothly as they pass close to the car.
+ function roadObjects(spacing,paint,margin=22){
+  for(let i=Math.floor(xToWorld(-margin)/spacing);i<=Math.ceil(xToWorld(w+margin)/spacing);i++){
+   const world=i*spacing+hash(i)*spacing*.65;
+   const x=roadX(world);if(x<-margin||x>w+margin)continue;
+   paint(x,worldGround(world),roadDepth(world),i,world);
+  }
+ }
+ roadObjects(20,(x,groundY,depth,i)=>{
+  const y=groundY+2,t=(19+hash(i+8)*17)*depth;
+  c.fillStyle='#67573a';c.fillRect(x-2.2*depth,y-t*.43,4.4*depth,t*.44);
   c.fillStyle='#327750';c.beginPath();c.ellipse(x,y-t*.68,t*.35,t*.42,0,0,Math.PI*2);c.fill();
-  c.fillStyle='#59a96b';c.beginPath();c.ellipse(x-5,y-t*.78,t*.21,t*.31,0,0,Math.PI*2);c.fill();
- });
+  c.fillStyle='#59a96b';c.beginPath();c.ellipse(x-5*depth,y-t*.78,t*.21,t*.31,0,0,Math.PI*2);c.fill();
+ },40);
  // Main ground and asphalt. World-anchored road dashes make the rate of
  // motion visible without relying on a repeating screen-space animation.
  c.beginPath();c.moveTo(0,h);
  for(let x=0;x<=w+4;x+=4)c.lineTo(x,ground(x)+4);
  c.lineTo(w,h);c.closePath();
  const grass=c.createLinearGradient(0,h*.4,0,h);grass.addColorStop(0,'#82c86c');grass.addColorStop(1,'#407f46');c.fillStyle=grass;c.fill();
+ // The thick asphalt, high-contrast lane dashes, and short road seams
+ // sit on the same projected terrain as the tires, not on the foreground.
  c.beginPath();for(let x=0;x<=w+4;x+=4){if(x===0)c.moveTo(x,ground(x));else c.lineTo(x,ground(x))}
- c.strokeStyle='#2a423e';c.lineWidth=10;c.lineJoin='round';c.stroke();
- c.strokeStyle='#516266';c.lineWidth=7;c.stroke();
- c.strokeStyle='#f2e8af';c.lineWidth=1.7;c.lineCap='round';
- const firstDash=Math.floor(xToWorld(-10)/9)*9;
- for(let m=firstDash;m<xToWorld(w+10);m+=9){
-  const x=(m-cam.left)*scale,x2=(m+3.9-cam.left)*scale;
-  c.beginPath();c.moveTo(x,ground(x));c.lineTo(x2,ground(x2));c.stroke();
+ c.strokeStyle='#253a37';c.lineWidth=13;c.lineJoin='round';c.stroke();
+ c.strokeStyle='#435359';c.lineWidth=10;c.stroke();
+ c.strokeStyle='#9aa6a1';c.lineWidth=.9;
+ c.beginPath();for(let x=0;x<=w+4;x+=4){if(x===0)c.moveTo(x,ground(x)+4);else c.lineTo(x,ground(x)+4)}c.stroke();
+ const firstDash=Math.floor(xToWorld(-10)/7)*7;
+ c.lineCap='round';
+ for(let m=firstDash;m<xToWorld(w+10);m+=7){
+  const x=roadX(m),x2=roadX(m+3),depth=roadDepth(m);
+  c.strokeStyle='#f6efc1';c.lineWidth=Math.max(1.2,2.5*depth);
+  c.beginPath();c.moveTo(x,worldGround(m));c.lineTo(x2,worldGround(m+3));c.stroke();
  }
- // Roadside reflectors pass at road speed, while foreground tufts, rocks
- // and shadows move at 1.9x and 4.4x. The latter is strong optic flow even
- // on a small phone display and slows to a halt when the vehicle stops.
- objects(layer(1),25,(x,i)=>{
-  const y=ground(x)+12;
-  c.fillStyle='#253e35';c.fillRect(x-2.5,y-9,5,12);
-  c.fillStyle='#f5f2d7';c.fillRect(x-1.8,y-10,3.6,10);
-  c.fillStyle='#d45847';c.fillRect(x-1.8,y-9,3.6,3);
+ // Fine road-level texture passes directly under/alongside the wheels.
+ // Only render detailed marks near the focal plane, so distant terrain stays clean.
+ roadObjects(1.8,(x,y,depth,i,world)=>{
+  if(depth<.78)return;
+  const opacity=.12+.18*depth;
+  c.strokeStyle='rgba(224,232,219,'+opacity+')';c.lineWidth=1.2*depth;
+  c.beginPath();c.moveTo(x,y+2.8);c.lineTo(roadX(world+.45),worldGround(world+.45)+2.8);c.stroke();
+ },12);
+ roadObjects(8.5,(x,groundY,depth,i)=>{
+  const y=groundY+15*depth;
+  c.fillStyle='#253e35';c.fillRect(x-2.5*depth,y-9*depth,5*depth,12*depth);
+  c.fillStyle='#f5f2d7';c.fillRect(x-1.8*depth,y-10*depth,3.6*depth,10*depth);
+  c.fillStyle='#d45847';c.fillRect(x-1.8*depth,y-9*depth,3.6*depth,3*depth);
  });
+ // Independent near foreground still adds depth, but the moving road is now
+ // the strongest motion cue. Tone down the extra streaks below the road.
  objects(layer(1.9),24,(x,i)=>{
   const y=ground(x)+19+hash(i+61)*13,t=5+hash(i+17)*5;
   c.fillStyle='#367b45';c.beginPath();
@@ -251,7 +307,7 @@ function render(canvas,d){
  // A thin, high-contrast near field. It stays below the road and never
  // blocks the small car. Larger blades and stones create a natural sense
  // of scale and speed rather than a meter or artificial speed readout.
- const nearOffset=layer(4.4),velocity=clamp(d.v/27,0,1);
+ const nearOffset=layer(4.4),velocity=clamp(d.v/37,0,1);
  objects(nearOffset,39,(x,i)=>{
   const y=Math.max(h*.81,ground(x)+21)+hash(i+39)*9,t=9+hash(i+23)*10;
   if(y>h+15)return;
@@ -268,22 +324,22 @@ function render(canvas,d){
   }
   // Restrained horizontal streaks in the closest layer reflect actual speed.
   if(velocity>.35){
-   c.strokeStyle='rgba(199,224,152,'+(.1+velocity*.30)+')';c.lineWidth=1.4;
+   c.strokeStyle='rgba(199,224,152,'+(.08+velocity*.20)+')';c.lineWidth=1.4;
    c.beginPath();c.moveTo(x-8,y+6);c.lineTo(x-8-velocity*27,y+6);c.stroke();
   }
  });
  // The car's world position, wheels, suspension and passing scenery all
  // respond to the same simulation. No artificial forward jump on a shift.
  const size=Math.min(.72,Math.max(.48,w/540));
- const moving=clamp(d.v/27,0,1),angle=-Math.atan(at.grade*exaggeration);
+ const moving=clamp(d.v/37,0,1),angle=-Math.atan(at.grade*exaggeration);
  // A few short motion trails behind the car reinforce the perceived surge.
  // They shrink naturally as the car loses speed on a hill.
- if(moving>.32&&d.accel>.45){
+ if(moving>.45||moving>.26&&d.accel>.6){
   c.save();c.translate(anchor,ground(anchor)-4);c.rotate(angle);
-  c.strokeStyle='rgba(255,255,238,'+(Math.min(.74,d.accel*.20)*moving)+')';
+  c.strokeStyle='rgba(255,255,238,'+(Math.min(.70,.12+moving*.35+Math.max(0,d.accel)*.10)*moving)+')';
   c.lineCap='round';c.lineWidth=1.6;
   for(let i=0;i<3;i++){
-   const dx=35*size+6+i*6,y=-8-i*7,len=8+moving*15+Math.max(0,d.accel)*3;
+   const dx=35*size+6+i*6,y=-8-i*7,len=7+moving*24+Math.max(0,d.accel)*3;
    c.beginPath();c.moveTo(-dx,y);c.lineTo(-dx-len,y);c.stroke();
   }
   c.restore();
@@ -305,7 +361,7 @@ function render(canvas,d){
  c.fillStyle='#fbd5a2';c.fillRect(11,-26,6,2);
  c.restore();
  for(const x of [-23,24]){
-  c.save();c.translate(x,-7);c.rotate(d.x/.31);c.fillStyle='#1e2529';c.beginPath();c.arc(0,0,10,0,7);c.fill();c.fillStyle='#a3b2b6';c.beginPath();c.arc(0,0,5.6,0,7);c.fill();c.strokeStyle='#53646a';c.lineWidth=1.4;for(let a=0;a<3;a++){c.beginPath();c.moveTo(Math.cos(a*Math.PI/3)*4,Math.sin(a*Math.PI/3)*4);c.lineTo(-Math.cos(a*Math.PI/3)*4,-Math.sin(a*Math.PI/3)*4);c.stroke()}c.restore()
+  c.save();c.translate(x,-7);c.rotate(d.x/.31);c.fillStyle='#1e2529';c.beginPath();c.arc(0,0,10,0,7);c.fill();c.fillStyle='#a3b2b6';c.beginPath();c.arc(0,0,5.6,0,7);c.fill();c.strokeStyle=moving>.62?'#74858a':'#53646a';c.lineWidth=moving>.62?1.8:1.4;c.globalAlpha=moving>.62?.55:1;for(let a=0;a<3;a++){c.beginPath();c.moveTo(Math.cos(a*Math.PI/3)*4,Math.sin(a*Math.PI/3)*4);c.lineTo(-Math.cos(a*Math.PI/3)*4,-Math.sin(a*Math.PI/3)*4);c.stroke()}c.globalAlpha=1;c.restore()
  }
  c.restore();
 }

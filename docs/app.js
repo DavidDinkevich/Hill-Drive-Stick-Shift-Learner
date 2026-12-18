@@ -312,8 +312,9 @@ function renderDriveHUD(drawScene=true){
  el('gearValue').textContent=d.gear;
  const r=Math.round(d.rpm/50)*50;
  el('rpmValue').textContent=r;el('rpmMeter').setAttribute('aria-valuenow',Math.min(6500,r));
- el('rpmFill').style.width=Math.min(100,d.rpm/6500*100)+'%';
- el('rpmFill').style.background=d.rpm>D.REDLINE?'#ff8282':d.rpm>4400?'#ffc66a':'var(--accent)';
+ el('rpmFill').style.left=Math.max(0,Math.min(100,d.rpm/6500*100))+'%';
+ const rpmBand=d.rpm<1150?'low':d.rpm<1500?'low edge':d.rpm<=4400?'target range':d.rpm<=D.REDLINE?'high edge':'redline';
+ el('rpmMeter').setAttribute('aria-valuetext',r+' RPM, '+rpmBand);
  const grade=Math.round(d.grade*100);
  el('gradeValue').textContent=(grade>0?'+':'')+grade+'%';
  const warning=D.warning(d);

@@ -56,8 +56,7 @@ dialog{width:min(calc(100% - 32px),440px);border:1px solid #41505d;border-radius
 .drive-hud{display:flex;align-items:center;gap:12px;padding:9px 11px}
 .hud-stat{min-width:30px;flex-shrink:0}.hud-stat small{display:block;font-size:11px;font-weight:700;color:#b2bec7;white-space:nowrap}.hud-stat strong{font-size:19px;font-weight:850;letter-spacing:-.035em;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}.hud-stat strong span{font-size:11px;font-weight:650;color:var(--muted);letter-spacing:0}
 .hud-rpm{flex:1;min-width:55px}.hud-rpm small{display:flex;justify-content:space-between;gap:5px;margin-bottom:6px}.hud-rpm small b{color:var(--text);font-variant-numeric:tabular-nums;font-size:12px}
-.rpm-meter{position:relative;height:8px;background:#34424c;border-radius:4px;overflow:hidden}.rpm-meter #rpmFill{height:100%;width:13%;background:var(--accent);border-radius:4px;transition:width .1s}
-.rpm-meter .red-zone{position:absolute;left:87.7%;top:0;right:0;height:100%;background:#f45f5f88;border-left:1px solid #ff8e8e;pointer-events:none}
+.rpm-meter{position:relative;height:12px;background:linear-gradient(to right,#d55960 0% 17.7%,#d2a352 17.7% 23.1%,#8fc158 23.1% 67.7%,#d2a352 67.7% 87.7%,#d55960 87.7% 100%);border:1px solid #ffffff26;border-radius:4px;overflow:hidden}.rpm-meter #rpmFill{position:absolute;left:13%;top:0;bottom:0;width:5px;transform:translateX(-50%);border-radius:2px;background:#fff;box-shadow:0 0 0 1px #17231e,0 0 5px #0008;transition:left .06s linear}
 .engine-warning{padding:8px 10px;background:#74452c;color:#fff2c4;font-size:13px;font-weight:800;text-align:center;border-top:1px solid #e28a4e}.engine-warning.danger-warning{background:#9b3740;color:#fff4f4;border-color:#e7767e}
 .driving .prompt{min-height:71px;gap:2px}
 .driving .prompt h1{font-size:clamp(28px,8.5vw,38px)}

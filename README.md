@@ -21,7 +21,7 @@ For a phone on the same network, open `http://YOUR_COMPUTER_IP:8000` while the s
 - **Teacher:** read the highlighted gear aloud, then record correct or missed answers.
 - **Student:** drag the virtual shifter across a forgiving H-pattern, continuously from the previous gear. The requested gear is shown in text, but the gear positions aren't labeled.
 - **Any gear:** randomized memory drill across all seven gear positions, including reverse and neutral.
-- **Hill drive:** a procedurally generated side-scrolling driving course with automatic throttle, RPM, suggested shifts, engine sound, and forgiving stall/over-rev recovery periods. Reverse is not used on this forward-driving course.
+- **Hill drive:** a procedurally generated side-scrolling driving course with sustained variable-grade climbs, automatic throttle, a color-banded RPM meter, suggested shifts, engine sound, and forgiving stall/over-rev recovery periods. A projected road view emphasizes motion near the tires while preserving look-ahead terrain. Reverse is not used on this forward-driving course.
 - **Statistics:** separate records per mode and practice type, high scores, mistakes, and transition/confusion matrices. All records are stored locally in the browser and are not uploaded.
 
 ## Project layout
@@ -47,7 +47,7 @@ Use Node.js 18 or newer:
 node --test tests/*.test.cjs
 ```
 
-The tests cover gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, and simulated guided drives with a reaction delay.
+The tests cover gear selection, continuous H-pattern gestures, statistics, terrain determinism, downshift responsiveness, projected road motion, gear-dependent cruising speed, sustained steep climbs, and simulated guided drives with a reaction delay.
 
 ## Model limitations
 

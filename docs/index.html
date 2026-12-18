@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <main id="app">
@@ -31,7 +31,7 @@
 <div class="drive-hud">
 <div class="hud-stat"><small>Speed</small><strong id="speedValue">0 <span>km/h</span></strong></div>
 <div class="hud-stat"><small>Gear</small><strong id="gearValue">N</strong></div>
-<div class="hud-stat hud-rpm"><small>RPM <b id="rpmValue">850</b></small><div class="rpm-meter" role="meter" id="rpmMeter" aria-label="Engine RPM" aria-valuemin="0" aria-valuemax="6500" aria-valuenow="850"><div id="rpmFill"></div><div class="red-zone"></div></div></div>
+<div class="hud-stat hud-rpm"><small>RPM <b id="rpmValue">850</b></small><div class="rpm-meter" role="meter" id="rpmMeter" aria-label="Engine RPM" aria-valuemin="0" aria-valuemax="6500" aria-valuenow="850"><div id="rpmFill" aria-hidden="true"></div></div></div>
 <div class="hud-stat hud-grade"><small>Hill</small><strong id="gradeValue">0%</strong></div>
 </div>
 <div class="engine-warning" id="engineWarning" hidden></div>
@@ -70,8 +70,8 @@
 <div class="dialog-body"><h2>Which gear did she select?</h2><p id="mistakeContext"></p><div class="answer-grid" id="mistakeChoices"></div><button id="unknown" class="secondary full">Not sure — record miss only</button><button id="cancelMistake" class="quiet full">Cancel</button></div>
 </dialog>
 <audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
-<script src="engine.js?v=9"></script>
-<script src="drive.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="engine.js?v=10"></script>
+<script src="drive.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
