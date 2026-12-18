@@ -148,44 +148,69 @@ function warning(d){
  if(Number(d.gear)>=2&&d.rpm<1150)return {type:'caution',label:'Low RPM · shift down'};
  return null;
 }
-// Nonlinear side-view projection: large, readable world-space displacement
-// under the tires, compressed distant lookahead. Unlike foreground-only
-// parallax, road markings and hills themselves genuinely pass the car faster.
-function roadProjection(w){
- const near=w/50,far=w/280,reach=14;
- const project=delta=>{
-  const a=Math.abs(delta);
-  return Math.sign(delta)*(far*a+(near-far)*reach*a/(reach+a));
- };
- const unproject=pixel=>{
-  const a=Math.abs(pixel),b=near*reach-a;
-  return Math.sign(pixel)*(Math.sqrt(b*b+4*far*a*reach)-b)/(2*far);
- };
- const localScale=delta=>far+(near-far)*(reach/(reach+Math.abs(delta)))**2;
- const averageScale=delta=>Math.abs(delta)<.00001?near:project(delta)/delta;
- return {near,far,project,unproject,localScale,averageScale};
+// Timing is a coaching signal, not another way to lose the streak. Use
+// simulation time so pausing or opening statistics never counts against a shift.
+function shiftFeedback(d,actual,expected,promptedAt){
+ const good={kind:'good',text:'Nice shift!'};
+ if(actual==='?'||actual==='R'||(!ratios[actual]&&actual!=='N')||(expected&&actual!==expected))
+  return {kind:'wrong',text:'Wrong gear'};
+ if(d.gear==='N'&&actual==='1'&&d.v<4.5)return good;
+ if(expected){
+  const delay=Math.max(0,d.time-(promptedAt??d.time));
+  if(delay>=3.8||(delay>=1.5&&(d.overrev>1.2||d.stall>1.2)))
+   return {kind:'late',text:'Shift sooner'};
+  return good;
+ }
+ if(actual==='N')return {kind:'neutral',text:'Neutral'};
+ const before=forces(d.gear,d.v,d.grade),after=forces(actual,d.v,d.grade);
+ if(after.rpm>REDLINE||(Number(actual)>1&&after.rpm<1150)||
+    (Number(actual)>Number(d.gear)&&d.grade>.035&&after.accel<-.3&&after.accel<before.accel-.7))
+  return {kind:'early',text:'Too early'};
+ if(after.rpm>=1150&&after.rpm<=4400&&
+    (after.accel>before.accel+.3||before.rpm>3300&&Number(actual)>Number(d.gear)))return good;
+ return {kind:'neutral',text:'Gear changed'};
 }
-// Smooth follow camera. The target moves forward when the car pulls strongly
-// and back as it loses speed. The car remains a world-space object; the camera
-// never jumps backwards or changes the underlying traveled distance.
+// Every plane uses one fixed scale: nothing expands, contracts or changes
+// spacing as it approaches the car. Parallax comes from layer speed only.
+function roadProjection(w){
+ const scale=w/135;
+ return {scale,project:delta=>scale*delta,unproject:pixel=>pixel/scale};
+}
+// A damped velocity-follow camera, not a lock to the car. Following a
+// meaningful downshift, it briefly continues the OLD pace (including the
+// previous deceleration), then smoothly accelerates to catch up. The car
+// visibly travels forward in the frame before the landscape catches up.
 function cameraFrame(d,w,h,scale,exaggeration){
  const at=d.terrain.sample(d.x);
- const speed=clamp(d.v/37,0,1), pull=clamp(d.accel/4.5,-1,1)*clamp(d.v/7,0,1);
- const target=w*clamp(.17+.135*speed+.075*pull,.14,.39);
+ const speed=clamp(d.v/37,0,1),pull=clamp(d.accel/4.5,-1,1)*clamp(d.v/7,0,1);
+ const target=w*clamp(.18+.105*speed+.065*pull,.14,.37);
  if(!d.camera||d.camera.width!==w||d.camera.height!==h){
-  d.camera={left:d.x-target/scale,elev:at.height,width:w,height:h,time:d.time};
+  d.camera={left:d.x-target/scale,elev:at.height,width:w,height:h,time:d.time,velocity:d.v};
  }
  const cam=d.camera,dt=clamp(d.time-cam.time,0,.15);cam.time=d.time;
  if(dt>0){
   const wanted=d.x-target/scale;
-  cam.left=Math.max(cam.left,lerp(cam.left,wanted,1-Math.exp(-dt*6.8)),d.x-w*.49/scale);
+  const follow=Math.max(0,d.v+(wanted-cam.left)*2.8);
+  let pace=follow;
+  const impact=d.impact,elapsed=impact?d.time-impact.time:Infinity;
+  if(impact&&elapsed>=0&&elapsed<2.65&&Number(impact.from)>Number(impact.to)&&
+     impact.after.accel>impact.before.accel+.65&&impact.speed>4){
+   const weight=smooth(clamp(elapsed/.16,0,1))*(1-smooth(clamp((elapsed-1.45)/1.20,0,1)));
+   const oldPace=Math.max(0,impact.speed+Math.min(0,impact.before.accel)*elapsed);
+   pace=lerp(follow,Math.min(follow,oldPace),weight);
+  }
+  const velocity=lerp(cam.velocity,pace,1-Math.exp(-dt*7));
+  // Never reverse the camera or allow the car to leave the frame.
+  const next=clamp(cam.left+Math.max(0,velocity)*dt,
+    Math.max(cam.left,d.x-w*.54/scale),d.x-w*.12/scale);
+  cam.velocity=(next-cam.left)/dt;cam.left=next;
   cam.elev=lerp(cam.elev,at.height,1-Math.exp(-dt*2.5));
  }
  cam.elev=clamp(cam.elev,at.height-h*.085/(scale*exaggeration),at.height+h*.085/(scale*exaggeration));
  const anchor=(d.x-cam.left)*scale;
  return {at,cam,anchor};
 }
-const api={makeTerrain,create,shift,tick,recommendation,warning,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE};
+const api={makeTerrain,create,shift,tick,recommendation,warning,shiftFeedback,rawRPM,rpm,forces,acceleration,cameraFrame,roadProjection,GRACE,REDLINE};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return}
 root.HillDrive=api;
 
@@ -198,18 +223,17 @@ function render(canvas,d){
  const dp=Math.min(2,window.devicePixelRatio||1);
  if(canvas.width!==Math.round(w*dp)||canvas.height!==Math.round(h*dp)){canvas.width=Math.round(w*dp);canvas.height=Math.round(h*dp)}
  const c=canvas.getContext('2d');c.setTransform(dp,0,0,dp,0,0);c.clearRect(0,0,w,h);
- const projection=roadProjection(w),scale=projection.near,exaggeration=2.5;
+ const projection=roadProjection(w),scale=projection.scale,exaggeration=2.5;
  const {at,cam,anchor}=cameraFrame(d,w,h,scale,exaggeration);
  const base=h*(.56+.12*clamp(at.grade/.13,-1,1));
- const sceneryScale=w/225;
- const layer=factor=>sceneryScale*(cam.left+(factor-1)*d.x);
- const roadX=world=>anchor+projection.project(world-d.x);
- const xToWorld=x=>d.x+projection.unproject(x-anchor);
+ const sceneryScale=scale;
+ const layer=factor=>cam.left*sceneryScale*factor;
+ const roadX=world=>projection.project(world-cam.left);
+ const xToWorld=x=>cam.left+projection.unproject(x);
  const carGroundY=base+(cam.elev-at.height)*scale*exaggeration;
- const worldGround=world=>carGroundY-(d.terrain.sample(world).height-at.height)*projection.averageScale(world-d.x)*exaggeration;
+ const worldGround=world=>carGroundY-(d.terrain.sample(world).height-at.height)*scale*exaggeration;
  const groundCache=new Map();
  const ground=x=>{if(!groundCache.has(x))groundCache.set(x,worldGround(xToWorld(x)));return groundCache.get(x)};
- const roadDepth=world=>.46+.54*Math.sqrt(projection.localScale(world-d.x)/scale);
  const sky=c.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#8cccf1');sky.addColorStop(1,'#e2f4ef');c.fillStyle=sky;c.fillRect(0,0,w,h);
  c.fillStyle='#fff2b8';c.beginPath();c.arc(w*.82,h*.21,Math.min(21,h*.115),0,Math.PI*2);c.fill();
 
@@ -221,9 +245,9 @@ function render(canvas,d){
   for(let x=0;x<=w+6;x+=6){const q=x+offset;c.lineTo(x,h*baseline+(Math.sin(q*freq)+.37*Math.sin(q*freq*1.87+2))*h*amplitude)}
   c.lineTo(w,h);c.closePath();c.fillStyle=color;c.fill();
  }
- hills('#b2d4d5',.43,.11,.006,.055);
- hills('#84bdaf',.57,.10,.010,.19);
- hills('#60a784',.70,.095,.016,.40);
+ hills('#b2d4d5',.43,.11,.006,.04);
+ hills('#84bdaf',.57,.10,.010,.13);
+ hills('#60a784',.70,.095,.016,.30);
  c.globalAlpha=.76;c.fillStyle='#fff';
  const cloudOffset=cam.left*sceneryScale*.025;
  for(let i=0;i<4;i++){
@@ -244,19 +268,19 @@ function render(canvas,d){
  // Far trees and road-level foliage are separate planes, with different
  // size and contrast.
  objects(cam.left*sceneryScale*.48,37,(x,i)=>{
-  const y=Math.min(ground(x)-6,h*(.60+hash(i+59)*.07)),t=9+hash(i+7)*11;
+  const y=h*(.65+hash(i+59)*.035),t=9+hash(i+7)*11;
   c.fillStyle='#48876e';c.beginPath();c.moveTo(x-t*.36,y);c.lineTo(x,y-t);c.lineTo(x+t*.36,y);c.fill();
  });
- // Ground-level objects are anchored to real terrain meters. Their
- // displacement grows smoothly as they pass close to the car.
+ // Road objects remain anchored to world meters. Their spacing and size
+ // stay constant across the entire road plane.
  function roadObjects(spacing,paint,margin=22){
   for(let i=Math.floor(xToWorld(-margin)/spacing);i<=Math.ceil(xToWorld(w+margin)/spacing);i++){
    const world=i*spacing+hash(i)*spacing*.65;
    const x=roadX(world);if(x<-margin||x>w+margin)continue;
-   paint(x,worldGround(world),roadDepth(world),i,world);
+   paint(x,worldGround(world),1,i,world);
   }
  }
- roadObjects(20,(x,groundY,depth,i)=>{
+ roadObjects(17,(x,groundY,depth,i)=>{
   const y=groundY+2,t=(19+hash(i+8)*17)*depth;
   c.fillStyle='#67573a';c.fillRect(x-2.2*depth,y-t*.43,4.4*depth,t*.44);
   c.fillStyle='#327750';c.beginPath();c.ellipse(x,y-t*.68,t*.35,t*.42,0,0,Math.PI*2);c.fill();
@@ -275,30 +299,29 @@ function render(canvas,d){
  c.strokeStyle='#435359';c.lineWidth=10;c.stroke();
  c.strokeStyle='#9aa6a1';c.lineWidth=.9;
  c.beginPath();for(let x=0;x<=w+4;x+=4){if(x===0)c.moveTo(x,ground(x)+4);else c.lineTo(x,ground(x)+4)}c.stroke();
- const firstDash=Math.floor(xToWorld(-10)/7)*7;
+ const firstDash=Math.floor(xToWorld(-10)/4.5)*4.5;
  c.lineCap='round';
- for(let m=firstDash;m<xToWorld(w+10);m+=7){
-  const x=roadX(m),x2=roadX(m+3),depth=roadDepth(m);
-  c.strokeStyle='#f6efc1';c.lineWidth=Math.max(1.2,2.5*depth);
-  c.beginPath();c.moveTo(x,worldGround(m));c.lineTo(x2,worldGround(m+3));c.stroke();
+ for(let m=firstDash;m<xToWorld(w+10);m+=4.5){
+  const x=roadX(m),x2=roadX(m+1.9);
+  c.strokeStyle='#f6efc1';c.lineWidth=2;
+  c.beginPath();c.moveTo(x,worldGround(m));c.lineTo(x2,worldGround(m+1.9));c.stroke();
  }
- // Fine road-level texture passes directly under/alongside the wheels.
- // Only render detailed marks near the focal plane, so distant terrain stays clean.
+ // Fine road-level texture passes directly under the wheels with no
+ // scale change or appearance/disappearance at a distance threshold.
  roadObjects(1.8,(x,y,depth,i,world)=>{
-  if(depth<.78)return;
   const opacity=.12+.18*depth;
   c.strokeStyle='rgba(224,232,219,'+opacity+')';c.lineWidth=1.2*depth;
   c.beginPath();c.moveTo(x,y+2.8);c.lineTo(roadX(world+.45),worldGround(world+.45)+2.8);c.stroke();
  },12);
- roadObjects(8.5,(x,groundY,depth,i)=>{
+ roadObjects(10,(x,groundY,depth,i)=>{
   const y=groundY+15*depth;
   c.fillStyle='#253e35';c.fillRect(x-2.5*depth,y-9*depth,5*depth,12*depth);
   c.fillStyle='#f5f2d7';c.fillRect(x-1.8*depth,y-10*depth,3.6*depth,10*depth);
   c.fillStyle='#d45847';c.fillRect(x-1.8*depth,y-9*depth,3.6*depth,3*depth);
  });
- // Independent near foreground still adds depth, but the moving road is now
- // the strongest motion cue. Tone down the extra streaks below the road.
- objects(layer(1.9),24,(x,i)=>{
+ // Independent foreground planes translate rigidly at faster rates.
+ // Small grass tufts close to the road add motion near the car.
+ objects(layer(2.15),24,(x,i)=>{
   const y=ground(x)+19+hash(i+61)*13,t=5+hash(i+17)*5;
   c.fillStyle='#367b45';c.beginPath();
   c.moveTo(x-t,y+1);c.quadraticCurveTo(x-t*.4,y-t,x,y-3);c.quadraticCurveTo(x+t*.5,y-t*1.4,x+t,y+1);c.fill();
@@ -307,7 +330,7 @@ function render(canvas,d){
  // A thin, high-contrast near field. It stays below the road and never
  // blocks the small car. Larger blades and stones create a natural sense
  // of scale and speed rather than a meter or artificial speed readout.
- const nearOffset=layer(4.4),velocity=clamp(d.v/37,0,1);
+ const nearOffset=layer(3.5),velocity=clamp(d.v/37,0,1);
  objects(nearOffset,39,(x,i)=>{
   const y=Math.max(h*.81,ground(x)+21)+hash(i+39)*9,t=9+hash(i+23)*10;
   if(y>h+15)return;
@@ -339,7 +362,7 @@ function render(canvas,d){
   c.strokeStyle='rgba(255,255,238,'+(Math.min(.70,.12+moving*.35+Math.max(0,d.accel)*.10)*moving)+')';
   c.lineCap='round';c.lineWidth=1.6;
   for(let i=0;i<3;i++){
-   const dx=35*size+6+i*6,y=-8-i*7,len=7+moving*24+Math.max(0,d.accel)*3;
+   const dx=35*size+6+i*6,y=-8-i*7,len=5+moving*17+Math.max(0,d.accel)*2;
    c.beginPath();c.moveTo(-dx,y);c.lineTo(-dx-len,y);c.stroke();
   }
   c.restore();

@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <main id="app">
@@ -27,7 +27,7 @@
 <header class="top"><button class="quiet" id="menu">Modes</button><div class="game-mode" id="gameMode">Student · Any gear</div><button class="quiet" id="gameStats">Stats</button></header>
 <div class="scoreboard"><div><span>Current streak</span><strong id="streak">0</strong></div><div class="score-divider"></div><div><span>Best streak</span><strong id="best">0</strong></div><button class="quiet" id="restart">Restart</button></div>
 <section class="drive-scene" id="driveScene" hidden aria-label="Hill driving simulator">
-<div class="scene-picture"><canvas id="roadCanvas" aria-label="A car moving across green hills"></canvas><div class="scene-tools"><button id="soundButton" type="button" aria-pressed="false">Sound off</button><button id="audioMode" type="button" aria-label="Change engine audio mode" title="Switch between smooth and compatible sound">Smooth</button><button id="pauseButton" type="button" aria-pressed="false">Pause</button></div><div class="scene-overlay" id="sceneOverlay" hidden>Paused</div></div>
+<div class="scene-picture"><canvas id="roadCanvas" aria-label="A car moving across green hills"></canvas><div class="scene-tools"><button id="soundButton" type="button" aria-pressed="false">Sound off</button><button id="audioMode" type="button" aria-label="Change engine audio mode" title="Switch between smooth and compatible sound">Smooth</button><button id="pauseButton" type="button" aria-pressed="false">Pause</button></div><div id="shiftReaction" class="shift-reaction" role="status" aria-live="polite" hidden></div><div class="scene-overlay" id="sceneOverlay" hidden>Paused</div></div>
 <div class="drive-hud">
 <div class="hud-stat"><small>Speed</small><strong id="speedValue">0 <span>km/h</span></strong></div>
 <div class="hud-stat"><small>Gear</small><strong id="gearValue">N</strong></div>
@@ -70,8 +70,8 @@
 <div class="dialog-body"><h2>Which gear did she select?</h2><p id="mistakeContext"></p><div class="answer-grid" id="mistakeChoices"></div><button id="unknown" class="secondary full">Not sure — record miss only</button><button id="cancelMistake" class="quiet full">Cancel</button></div>
 </dialog>
 <audio id="engineAudio" src="engine-loop-v2.wav" loop preload="auto" playsinline webkit-playsinline></audio>
-<script src="engine.js?v=10"></script>
-<script src="drive.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="engine.js?v=11"></script>
+<script src="drive.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

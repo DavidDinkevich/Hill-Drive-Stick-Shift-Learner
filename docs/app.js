@@ -3,7 +3,7 @@
 const E=window.GearEngine, D=window.HillDrive, {gears,positions,names}=E;
 const el=id=>document.getElementById(id), SVG='http://www.w3.org/2000/svg', STORE='gear-trainer-stats-v2';
 const modes=['teacher','student'], difficulties=['any','drive','realistic'];
-let storageOK=true, data={}, difficulty='any', session=null, screen='home', returnScreen='home', timer=null, drag=null;
+let storageOK=true, data={}, difficulty='any', session=null, screen='home', returnScreen='home', timer=null, reactionTimer=null, drag=null;
 const makeKey=(mode,diff)=>mode+':'+diff;
 try {
  const parsed=JSON.parse(localStorage.getItem(STORE)||'{}');
@@ -46,11 +46,30 @@ function stopDrag(){
  if(el('pattern').hasPointerCapture(pointerId))el('pattern').releasePointerCapture(pointerId);
 }
 function cancelTimer(){if(timer!==null){clearTimeout(timer);timer=null}}
+function clearShiftReaction(){
+ if(reactionTimer!==null){clearTimeout(reactionTimer);reactionTimer=null}
+ const box=el('shiftReaction');
+ box.hidden=true;box.className='shift-reaction';box.textContent='';
+}
+function showShiftReaction(result){
+ clearShiftReaction();
+ const box=el('shiftReaction'),icons={good:'✓',late:'◷',early:'◷',wrong:'×',neutral:'•'};
+ box.hidden=false;
+ box.className='shift-reaction '+result.kind;
+ box.textContent=icons[result.kind]+' '+result.text;
+ // Re-trigger the short entrance/fade even if the same reaction repeats.
+ void box.offsetWidth;box.classList.add('visible');
+ reactionTimer=setTimeout(clearShiftReaction,1850);
+}
+function setDrivePrompt(s,r){
+ s.target=r?.gear||null;s.promptedAt=r?s.drive.time:null;
+ s.reason=r?.reason||'Keep driving. Watch the RPM and the road.';
+}
 function startGame(mode,diff,show=true){
- cancelTimer();stopDrag();
+ cancelTimer();stopDrag();clearShiftReaction();
  if(el('mistakeDialog').open)el('mistakeDialog').close();
  session={mode,difficulty:diff,source:'N',previous:null,target:diff==='drive'?'1':E.nextGear('N',diff,null),streak:0,state:'playing',actual:null,feedback:'',paused:false};
- if(diff==='drive'){session.drive=D.create();session.reason='Select first to get moving.';}
+ if(diff==='drive'){session.drive=D.create();setDrivePrompt(session,{gear:'1',reason:'Select first to get moving.'});}
  if(show)setScreen('game');
  renderGame();
  if(show&&session.drive&&soundEnabled)playEngine(true);
@@ -95,14 +114,16 @@ function advance(){
  if(!session)return;
  const s=session;
  s.previous=s.source;s.source=s.target;
- if(s.drive){s.target=null;s.reason='Keep driving. Watch the RPM and the road.'}
+ if(s.drive)setDrivePrompt(s,null)
  else s.target=E.nextGear(s.source,s.difficulty,s.previous);
  s.state='playing';s.actual=null;s.feedback='';s.feedbackType='';
  renderGame();
 }
 function driveAnswer(actual){
  const s=session, expected=s.target, record=getRecord(s.mode,s.difficulty);
+ const reaction=D.shiftFeedback(s.drive,actual,expected,s.promptedAt);
  const valid=actual!=='?'&&actual!=='R'&&D.shift(s.drive,actual);
+ showShiftReaction(reaction);
  // A voluntary shift while holding is an experiment, not a failed guided shift.
  if(!expected){
    if(valid){record.freeShifts=(record.freeShifts||0)+1;s.previous=s.source;s.source=actual;s.reason='Gear changed. Watch the engine response.';s.feedback=''}
@@ -124,7 +145,7 @@ function driveAnswer(actual){
    timer=setTimeout(()=>{
     timer=null;if(session!==s||s.state!=='mistake')return;
     s.state='playing';s.actual=null;s.target=null;s.feedback='';s.feedbackType='';
-    const r=D.recommendation(s.drive);s.target=r?.gear||null;s.reason=r?.reason||'Keep driving. Watch the RPM and the road.';
+    setDrivePrompt(s,D.recommendation(s.drive));
     renderGame();
    },700);
  }
@@ -163,7 +184,7 @@ el('unknown').addEventListener('click',()=>{el('mistakeDialog').close();answer('
 el('cancelMistake').addEventListener('click',()=>el('mistakeDialog').close());
 el('restart').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
 el('retry').addEventListener('click',()=>{if(session)startGame(session.mode,session.difficulty)});
-el('menu').addEventListener('click',()=>{cancelTimer();stopDrag();session=null;setScreen('home')});
+el('menu').addEventListener('click',()=>{cancelTimer();stopDrag();clearShiftReaction();session=null;setScreen('home')});
 const pattern=el('pattern');
 function getPoint(event){
  const point=pattern.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
@@ -439,7 +460,7 @@ function updateAudio(active,d){
  }
 }
 function engineFailure(s){
- cancelTimer();stopDrag();
+ cancelTimer();stopDrag();clearShiftReaction();
  const r=getRecord(s.mode,s.difficulty);r.failures=r.failures||{overrev:0,stall:0};r.failures[s.drive.failure]=(r.failures[s.drive.failure]||0)+1;save();
  s.state='ended';s.actual=null;s.feedback=s.drive.failure==='stall'?'The RPM stayed too low for too long. Try shifting down sooner.':'The RPM stayed in the red zone too long. Try shifting up sooner.';s.feedbackType='bad';renderGame();
 }
@@ -454,7 +475,7 @@ function frame(now){
    // Retain a pending instruction while the learner reads it, except if
    // an urgent RPM warning now demands a different recovery gear.
    const urgent=s.drive.overrev>0||s.drive.stall>0;
-   if(r&&(!s.target||urgent&&s.target!==r.gear)){s.target=r.gear;s.reason=r.reason;s.feedback='';s.feedbackType='';renderGame()}
+   if(r&&(!s.target||urgent&&s.target!==r.gear)){setDrivePrompt(s,r);s.feedback='';s.feedbackType='';renderGame()}
   }
  }
  if(s?.drive&&screen==='game'){

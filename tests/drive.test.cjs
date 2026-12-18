@@ -47,10 +47,10 @@ test('guided drives tolerate a realistic reaction delay on seeded courses', () =
   }
 });
 
-test('camera advances smoothly at steady speed with the new road projection', () => {
+test('camera advances smoothly at steady speed with fixed-scale road projection', () => {
   const car = drive.create(321);
   car.v = 24; car.accel = 0;
-  const width = 390, height = 165, scale = drive.roadProjection(width).near;
+  const width = 390, height = 165, scale = drive.roadProjection(width).scale;
   let prev = drive.cameraFrame(car, width, height, scale, 3.05);
   let left = prev.cam.left;
   for (let i = 0; i < 120; i++) {
@@ -65,7 +65,7 @@ test('camera advances smoothly at steady speed with the new road projection', ()
 });
 
 test('camera lets the car pull forward with acceleration and fall back as it slows', () => {
-  const car = drive.create(42), w = 390, h = 165, scale = drive.roadProjection(w).near;
+  const car = drive.create(42), w = 390, h = 165, scale = drive.roadProjection(w).scale;
   car.v = 20;
   const start = drive.cameraFrame(car, w, h, scale, 3.05).anchor;
   function advance(accel) {
@@ -85,15 +85,64 @@ test('camera lets the car pull forward with acceleration and fall back as it slo
   assert.ok(slowing < pulling - 10, 'car should fall back as it loses speed');
 });
 
-test('road-level motion is enlarged near the wheels while keeping distant terrain visible', () => {
+test('the road uses a fixed scale so equal world spacing stays equal on screen', () => {
   const w = 390;
   const projection = drive.roadProjection(w);
+  const spacing = 7;
   for (const metres of [-180, -40, -1, 0, 1, 40, 180]) {
     assert.ok(Math.abs(projection.unproject(projection.project(metres)) - metres) < 1e-6);
+    assert.ok(Math.abs(projection.project(metres + spacing) - projection.project(metres)
+      - spacing * projection.scale) < 1e-6, 'trees and road marks must not stretch');
   }
-  assert.ok(projection.project(0.5) > 3.8 * (w / 225) * 0.5,
-    'road paint beside the tires must pass much faster than in the previous view');
-  assert.ok(projection.unproject(240) > 100, 'a long stretch of the hill must remain visible');
+  assert.ok(projection.unproject(260) > 85, 'a long stretch of the road remains visible');
+});
+
+test('a helpful downshift produces relative car movement, then the camera catches up', () => {
+  const d = drive.create(1);
+  const grade = 0.155, w = 390, h = 165, scale = drive.roadProjection(w).scale;
+  d.terrain = {sample: x => ({height: x * grade, grade})};
+  d.v = 22; d.grade = grade;
+  drive.shift(d, '5');
+  // First the car visibly loses speed as the camera follows its old pace.
+  for (let i = 0; i < 60; i++) {
+    drive.tick(d, 1/60); drive.cameraFrame(d, w, h, scale, 2.5);
+  }
+  const initial = (d.x - d.camera.left) * scale, before = d.v;
+  const left = d.camera.left;
+  drive.shift(d, '3');
+  assert.equal(d.v, before, 'the shift preserves physical speed');
+  assert.ok(Math.abs(drive.cameraFrame(d,w,h,scale,2.5).anchor - initial) < 1e-8,
+    'do not teleport the car or camera at the instant of a shift');
+  let peak = initial, priorLeft = left, settled;
+  for (let i = 0; i < 360; i++) {
+    drive.tick(d,1/60);
+    const f = drive.cameraFrame(d,w,h,scale,2.5);
+    assert.ok(f.cam.left >= priorLeft, 'the camera never reverses');
+    assert.ok(f.anchor >= w*.12 - 1e-8 && f.anchor <= w*.54 + 1e-8);
+    peak = Math.max(peak,f.anchor); priorLeft = f.cam.left; settled = f.anchor;
+  }
+  assert.ok(peak > initial + w*.10, 'the car surges noticeably forward relative to the camera');
+  assert.ok(settled < peak - w*.035, 'the camera catches up after the surge');
+});
+
+test('shift coaching rewards timely shifts, flags delays and mistakes, and uses simulation time', () => {
+  const d = drive.create(1);
+  // Getting started has no deadline.
+  d.time = 15;
+  assert.equal(drive.shiftFeedback(d,'1','1',0).kind,'good');
+  d.gear = '3'; d.v = 18; d.grade = 0;
+  d.time = 16;
+  assert.equal(drive.shiftFeedback(d,'4','4',14).kind,'good');
+  assert.equal(drive.shiftFeedback(d,'4','4',11).kind,'late');
+  assert.equal(drive.shiftFeedback(d,'2','4',14).kind,'wrong');
+  d.overrev = 2;
+  assert.equal(drive.shiftFeedback(d,'4','4',14).kind,'late');
+  d.overrev = 0;
+  d.v = 5;
+  assert.equal(drive.shiftFeedback(d,'5',null,null).kind,'early');
+  assert.equal(drive.shiftFeedback(d,'N',null,null).kind,'neutral');
+  d.v = 22; d.grade = .155; d.gear = '5';
+  assert.equal(drive.shiftFeedback(d,'3',null,null).kind,'good');
 });
 
 test('fifth gear gives a higher sustained speed on level terrain than fourth', () => {
