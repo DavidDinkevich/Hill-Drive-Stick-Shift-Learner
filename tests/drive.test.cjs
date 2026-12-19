@@ -50,6 +50,69 @@ test('guided drives remain playable with fast and novice reaction delays on seed
   }
 });
 
+test('fourth and fifth have a comfortable overlap at the bottom of the fifth-gear green band', () => {
+  const car = drive.create(1);
+  car.v = 1550 / drive.rawRPM('5', 1);
+  car.grade = .12;
+  drive.shift(car, '5');
+  assert.equal(drive.rpmZone(car.rpm), 'green');
+  const before = car.accel;
+  const result = drive.attemptShift(car, '4', '4');
+  assert.equal(result.damage, 0);
+  assert.ok(car.rpm >= 2200 && car.rpm <= 2800, 'downshift lands in the middle of green');
+  assert.ok(car.accel > before + 1, 'downshift still gives a useful boost');
+});
+
+test('following fourth gear recommendations gives a usable reaction window on seeded hills', () => {
+  for (const delay of [.65, 1.5]) {
+    let downshifts = 0;
+    for (let seed = 0; seed < 10; seed++) {
+      const car = drive.create(seed);
+      drive.attemptShift(car, '1', '1');
+      let pending = null, protectedUntil = 0, heartsAfterShift = 10;
+      for (let step = 0; step < 6000 && !car.failure; step++) {
+        drive.tick(car, .05);
+        if (car.time < protectedUntil) {
+          assert.equal(car.hearts, heartsAfterShift, 'fourth must not immediately drain health after the recommended shift');
+        }
+        const r = drive.recommendation(car);
+        const urgent = car.overrev > 0 || car.stall > 0 || drive.rpmZone(car.rpm) === 'red';
+        // Match the UI: hold a pending prompt unless an urgent warning replaces it.
+        if (r && (!pending || urgent && pending.gear !== r.gear)) {
+          pending = { ...r, at: car.time + delay };
+        }
+        if (pending && car.time >= pending.at) {
+          const from = car.gear, previousRPM = car.rpm;
+          const result = drive.attemptShift(car, pending.gear, pending.gear);
+          if (from === '5' && car.gear === '4') {
+            downshifts++;
+            assert.equal(drive.rpmZone(previousRPM), 'green', 'the prompt gives time before the lower orange zone');
+            assert.ok(car.rpm > 2200 && car.rpm < 3900, 'fourth must have room below the upper orange zone');
+            assert.equal(result.damage, 0);
+            protectedUntil = car.time + 2;
+            heartsAfterShift = car.hearts;
+          }
+          pending = null;
+        }
+      }
+      assert.equal(car.failure, null, 'guided runs should remain playable');
+    }
+    assert.ok(downshifts >= 100, 'the course still requires frequent downshifts');
+  }
+});
+
+test('staying in fifth on a sustained steep hill still costs health and brings the car to a stop', () => {
+  const car = drive.create(1);
+  const grade = .155;
+  car.terrain = {sample: x => ({height: x * grade, grade})};
+  car.v = 37; car.grade = grade;
+  drive.shift(car, '5');
+  for (let i = 0; i < 1200 && !car.stalled && !car.failure; i++) drive.tick(car, .05);
+  assert.ok(car.stalled || car.failure, 'ignoring all downshift advice cannot climb indefinitely');
+  assert.ok(car.hearts < 5, 'ignoring the prompts has a substantial penalty');
+  assert.ok(car.v < 1.25);
+});
+
 test('camera advances smoothly at steady speed with fixed-scale road projection', () => {
   const car = drive.create(321);
   car.v = 24; car.accel = 0;
@@ -243,13 +306,14 @@ test('idle neutral, a normal launch and green-zone shifts stay free; orange shif
  d.v=17.5;drive.shift(d,'2');
  assert.equal(drive.rpmZone(d.rpm),'orange');
  assert.deepEqual(drive.attemptShift(d,'3','3'),{valid:true,damage:.5,cause:'orangeShift'});
- d.v=20;drive.shift(d,'5');
+ d.v=15;drive.shift(d,'5');
  assert.equal(drive.rpmZone(d.rpm),'orange');
  assert.equal(drive.attemptShift(d,'4','4').damage,.5);
  assert.equal(d.hearts,9);
- d.v=20;drive.shift(d,'4');
+ d.v=15;drive.shift(d,'4');
  assert.equal(drive.rpmZone(d.rpm),'green');
  assert.equal(drive.attemptShift(d,'5','5').damage,0,'landing in orange is allowed when the shift starts in green');
+ assert.equal(drive.rpmZone(d.rpm),'orange');
  assert.equal(d.hearts,9);
 });
 

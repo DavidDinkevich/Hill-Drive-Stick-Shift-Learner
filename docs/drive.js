@@ -1,6 +1,8 @@
 (function(root){
 'use strict';
-const ratios={'1':3.65,'2':2.15,'3':1.48,'4':1.19,'5':.55};
+// Adjacent top gears overlap comfortably: at 1500 RPM in fifth,
+// fourth gives about 2380 RPM rather than nearly doubling the revs.
+const ratios={'1':3.65,'2':2.15,'3':1.48,'4':1.19,'5':.75};
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>t*t*(3-2*t);
@@ -16,10 +18,10 @@ function makeTerrain(seed){
  let hillNumber=0;
  function hill(){
    hillNumber++;const steep=hillNumber%3===0;
-   const up=steep ? .148+rng()*.026 : .088+rng()*.032, down=-.105-rng()*.045;
+   const up=steep ? .148+rng()*.026 : .12+rng()*.025, down=-.105-rng()*.045;
    push(75+rng()*35,steep? .095+rng()*.018 : up);
    if(steep)push(75+rng()*40,.102+rng()*.012);
-   push(steep?85+rng()*45:115+rng()*55,up);
+   push(steep?85+rng()*45:175+rng()*55,up);
    if(steep)push(185+rng()*95,up*.97);
    push(55+rng()*34,down);
    push(steep?100+rng()*45:72+rng()*34,down*.85);
@@ -47,9 +49,11 @@ function torqueAt(r){
  if(r<850)return 26;
  if(r<1500)return lerp(26,132,(r-850)/650);
  if(r<2400)return lerp(132,180,(r-1500)/900);
- if(r<4200)return 180;
- if(r<4500)return lerp(180,135,(r-4200)/300);
- if(r<4800)return lerp(135,75,(r-4500)/300);
+ // Taper torque before high orange RPM: on a sustained climb, fourth
+ // can settle in its useful band rather than forcing an immediate upshift.
+ if(r<4100)return 180;
+ if(r<4400)return lerp(180,122,(r-4100)/300);
+ if(r<4800)return lerp(122,75,(r-4400)/400);
  if(r<5100)return lerp(75,32,(r-4800)/300);
  if(r<6500)return lerp(32,8,(r-5100)/1400);
  return 8;
@@ -188,12 +192,12 @@ function recommendation(d){
  // a finger gesture. A higher gear must already be usable at this speed.
  if(g<5&&d.sinceShift>.55){
   const higher=String(g+1),nextRpm=rawRPM(higher,v),nextAccel=acceleration(higher,v,grade);
-  const threshold=g===1?2700:g===2?2850:g===3?3000:3400;
+  const threshold=g===1?2700:g===2?2850:g===3?3000:2900;
   const upcomingGrade=d.terrain.sample(d.x+Math.max(12,v*1.5)).grade;
   const approachingCrest=upcomingGrade<grade-.008&&nextAccel>-1.6;
   const safe=nextRpm>=1500&&(nextAccel>-.20||grade<.028||approachingCrest);
   if(r>threshold&&safe&&d.accel>0)return {gear:higher,reason:'Increasing RPM — shift up before the orange zone.'};
-  if(r>4500&&(grade<.035||r>5250||nextAccel>.15)){
+  if(r>(g===4?4000:4500)&&(grade<.035||r>5250||nextAccel>.15)){
    let target=g+1;
    if(r>REDLINE)while(target<5&&rawRPM(String(target),v)>4400)target++;
    return {gear:String(target),reason:'High RPM: shift up.'};
@@ -202,18 +206,23 @@ function recommendation(d){
  if(d.sinceShift<2.2)return null;
  if(g>1){
    const struggling=d.struggleTime>1.15&&(d.struggleStartV-v)*3.6>4;
-   const lowRpm=r<1720&&d.accel<.1;
+   // Fifth has enough overlap with fourth to prompt before the low caution band.
+   const approachingCrest=g===5&&d.terrain.sample(d.x+Math.max(12,v*2.0)).grade<.055;
+   const lowRpm=r<(g===5?(approachingCrest?1800:2200):1720)&&d.accel<.1;
    if(struggling||lowRpm){
     const current=forces(d.gear,v,grade);
     const candidates=[];
     for(let lower=g-1;lower>=1;lower--){
       const candidate=forces(String(lower),v,grade);
-      if(candidate.rpm<4300&&candidate.accel>current.accel+.20)candidates.push({gear:String(lower),...candidate});
+      if(candidate.rpm<(g===5?3900:4300)&&candidate.accel>current.accel+.20)candidates.push({gear:String(lower),...candidate});
     }
-    // Prefer the smallest downshift that restores positive acceleration, or
-    // otherwise the gear with the strongest safe pulling effort.
-    const best=candidates.find(q=>q.accel>.35)||candidates.sort((a,b)=>b.accel-a.accel).find(q=>q.accel>.18||lowRpm);
-    if(best)return {gear:best.gear,reason:struggling?'The hill is winning — shift down for stronger pulling force.':'Low RPM — shift down to give the engine more pull.'};
+    // Prefer fourth if it noticeably helps fifth's uphill struggle, even if
+    // the steepest part of the hill will eventually require third. Keep
+    // plenty of RPM headroom rather than teaching an immediate double shift.
+    const best=(g===5?candidates.find(q=>q.gear==='4'):null)||candidates.find(q=>q.accel>.35)||candidates.sort((a,b)=>b.accel-a.accel).find(q=>q.accel>.18||lowRpm);
+    // Do not issue an uphill-struggle downshift just before a crest, where
+    // the car may start accelerating again while the learner is shifting.
+    if(best&&(!approachingCrest||lowRpm))return {gear:best.gear,reason:struggling?'The hill is winning — shift down for stronger pulling force.':'Low RPM — shift down to give the engine more pull.'};
    }
  }
  return null;

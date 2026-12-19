@@ -1,5 +1,5 @@
-const CACHE='gear-practice-v23';
-const FILES=['./','./index.html','./style.css?v=23','./engine.js?v=23','./drive.js?v=23','./stall-audio.js?v=23','./app.js?v=23','./engine-loop-v2.wav','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
+const CACHE='gear-practice-v24';
+const FILES=['./','./index.html','./style.css?v=24','./engine.js?v=24','./drive.js?v=24','./stall-audio.js?v=24','./app.js?v=24','./engine-loop-v2.wav','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('gear-practice-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
